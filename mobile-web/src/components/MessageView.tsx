@@ -44,7 +44,7 @@ function UserMessageView(props: { message: UserMessage }) {
 function ReasoningPartView(props: { part: Extract<AssistantPart, { type: "reasoning" }> }) {
   const streaming = () => props.part.time?.completed === undefined
   return (
-    <details class="reasoning-block" open>
+    <details class="reasoning-block">
       <summary>
         <span class="reasoning-label">{streaming() ? "Reasoning…" : "Reasoning"}</span>
         <span class="reasoning-size">{props.part.text.length} chars</span>
@@ -66,7 +66,7 @@ function ToolPartView(props: { part: AssistantToolPart }) {
           : "Failed"
 
   return (
-    <details class={`tool-card tool-${status()}`} open>
+    <details class={`tool-card tool-${status()}`}>
       <summary class="tool-head">
         <span class={`tool-status-dot tool-dot-${status()}`} />
         <span class="tool-name">{props.part.name}</span>
@@ -234,7 +234,7 @@ function AssistantMessageView(props: { message: AssistantMessage }) {
 function ShellView(props: { message: ShellMessage }) {
   const output = () => props.message.output?.output ?? ""
   return (
-    <details class="tool-card tool-shell" open>
+    <details class="tool-card tool-shell">
       <summary class="tool-head">
         <span class={`tool-status-dot ${props.message.status === "running" ? "tool-dot-running" : "tool-dot-completed"}`} />
         <span class="tool-name">shell</span>

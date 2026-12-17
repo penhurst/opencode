@@ -98,7 +98,6 @@ export function SessionView(props: {
   const [showJump, setShowJump] = createSignal(false)
 
   const streams: StreamIndex = new Map()
-  let scrollEl: HTMLElement | undefined
   let textareaEl: HTMLTextAreaElement | undefined
   let pendingEvents: ServerEvent[] = []
   let flushTimer: number | undefined
@@ -121,16 +120,18 @@ export function SessionView(props: {
   }
 
   function scrollToBottom(smooth = false) {
-    if (!scrollEl) return
-    scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: smooth ? "smooth" : "auto" })
+    // The document is the only scroll container so iOS Safari can hide browser
+    // chrome while scrolling and restore scroll-to-top from the status bar.
+    const documentElement = document.scrollingElement ?? document.documentElement
+    window.scrollTo({ top: documentElement.scrollHeight, behavior: smooth ? "smooth" : "auto" })
     nearBottom = true
     setShowJump(false)
   }
 
   function handleScroll() {
-    if (!scrollEl) return
-    const distance = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight
-    nearBottom = distance < 140
+    const documentElement = document.scrollingElement ?? document.documentElement
+    const distance = documentElement.scrollHeight - window.scrollY - window.innerHeight
+    nearBottom = distance < 160
     setShowJump(!nearBottom)
   }
 
@@ -345,11 +346,14 @@ export function SessionView(props: {
   }
 
   onMount(() => {
+    window.scrollTo(0, 0)
+    window.addEventListener("scroll", handleScroll, { passive: true })
     void loadAll(true)
   })
 
   onCleanup(() => {
     disposed = true
+    window.removeEventListener("scroll", handleScroll)
     loadController?.abort()
     if (flushTimer !== undefined) window.clearTimeout(flushTimer)
     if (reloadTimer !== undefined) window.clearTimeout(reloadTimer)
@@ -369,13 +373,13 @@ export function SessionView(props: {
       const current = messages()
       const ids = new Set(current.map((message) => message.id))
       const unique = older.filter((message) => !ids.has(message.id))
-      const element = scrollEl
-      const previousHeight = element?.scrollHeight ?? 0
-      const previousTop = element?.scrollTop ?? 0
+      const documentElement = document.scrollingElement ?? document.documentElement
+      const previousHeight = documentElement.scrollHeight
+      const previousTop = window.scrollY
       setMessages([...unique, ...current])
       setOlderCursor(page.cursor.next ?? null)
       requestAnimationFrame(() => {
-        if (element) element.scrollTop = element.scrollHeight - previousHeight + previousTop
+        window.scrollTo(0, documentElement.scrollHeight - previousHeight + previousTop)
       })
     } catch (error) {
       if (isAuthFailure(error)) props.onAuthError(error)
@@ -435,7 +439,6 @@ export function SessionView(props: {
         id: agent.id,
         title: agent.name || agent.id,
         subtitle: agent.description || agent.mode || agent.id,
-        accent: agent.color,
         selected: session()?.agent === agent.id,
       }))
   }
@@ -563,7 +566,7 @@ export function SessionView(props: {
 
   return (
     <div class="session-screen">
-      <main class="scroll-area chat-scroll" ref={(element) => (scrollEl = element)} onScroll={handleScroll}>
+      <main class="scroll-area chat-scroll">
         <header class="session-header">
           <div class="session-header-top">
             <button class="icon-button" type="button" aria-label="Back to sessions" onClick={props.onBack}>
