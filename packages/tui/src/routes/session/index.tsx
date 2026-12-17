@@ -160,6 +160,7 @@ const BACKGROUND_TOOL_HINT_DELAY = 3_000
 // The tail comfortably overfills a tall viewport; older rows mount as the reader approaches them.
 const TRANSCRIPT_TAIL_ROWS = 40
 const TRANSCRIPT_BACKFILL_CHUNK = 60
+const TRANSCRIPT_PAGE_OVERLAP = 2
 
 export function Session(props: {
   scrollRef?: (scroll: ScrollBoxRenderable | undefined) => void
@@ -475,6 +476,15 @@ export function Session(props: {
   )
   const visibleEnd = createMemo(() => Math.max(hidden(), Math.min(visibleRowsEnd() ?? rows.length, rows.length)))
   const visibleRows = createMemo(() => rows.slice(hidden(), visibleEnd()))
+  // OpenTUI 0.9.13 keeps a pending relative scroll target while the view is idle, so repeated
+  // PageUp at the top banks negative overscroll and swallows the same number of PageDown presses
+  // (opentui#1975). Use an absolute, clamped target so both transcript edges are idempotent.
+  const scrollTranscriptBy = (delta: number) => {
+    if (!scroll || scroll.isDestroyed) return
+    const maximum = Math.max(0, scroll.scrollHeight - scroll.viewport.height)
+    const target = Math.min(maximum, Math.max(0, scroll.scrollTop + delta))
+    scroll.scrollTo(target)
+  }
   const prependHistory = createHistoryPrepend({
     sessionID: () => route.sessionID,
     more: (id) => data.session.message.more(id),
@@ -494,7 +504,7 @@ export function Session(props: {
     afterLayout,
     active: (id) => route.sessionID === id && Boolean(scroll && !scroll.isDestroyed),
     scrollBy: (amount) => {
-      scroll.scrollBy(amount)
+      scrollTranscriptBy(amount)
       updateAwayFromBottom()
     },
   })
@@ -508,7 +518,7 @@ export function Session(props: {
     pinAbove()
     setHiddenRows(rowsBefore(weights(), current, TRANSCRIPT_BACKFILL_CHUNK))
     afterLayout(() => {
-      scroll.scrollBy(scrollBy)
+      scrollTranscriptBy(scrollBy)
       scroll.stickyScroll = !navigationMessage()
       revealingOlderRows = false
     })
@@ -530,7 +540,7 @@ export function Session(props: {
     setVisibleRowsEnd(next === rows.length ? undefined : next)
     afterLayout(() => {
       revealingNewerRows = false
-      scroll.scrollBy(scrollBy)
+      scrollTranscriptBy(scrollBy)
       updateAwayFromBottom()
     })
     return true
@@ -1096,28 +1106,29 @@ export function Session(props: {
       dialog.clear()
       return
     }
-    scroll.scrollBy(delta)
+    scrollTranscriptBy(delta)
     updateAwayFromBottom()
     dialog.clear()
   }
 
-  // `scroll.height` is the visible transcript height in terminal rows, and `moveTranscript`
-  // passes absolute row deltas to `scroll.scrollBy`. One page is therefore one full
-  // `scroll.height`, not half of it (#69372).
+  // `scroll.height` is the visible transcript height in terminal rows. PageUp/PageDown overlap
+  // two rows with the previous page like Vim, and `scrollTranscriptBy` clamps the absolute
+  // target at both transcript edges (#69372, opentui#1975).
+  const pageStep = () => Math.max(1, Math.floor(scroll.height) - TRANSCRIPT_PAGE_OVERLAP)
   const globalCommands = [
     {
       id: "session.page.up",
       title: "Page up",
       group: "Session",
       palette: undefined,
-      run: () => moveTranscript(-scroll.height),
+      run: () => moveTranscript(-pageStep()),
     },
     {
       id: "session.page.down",
       title: "Page down",
       group: "Session",
       palette: undefined,
-      run: () => moveTranscript(scroll.height),
+      run: () => moveTranscript(pageStep()),
     },
     {
       id: "session.line.up",
