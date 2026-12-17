@@ -333,10 +333,10 @@ describe("mobile web UI", () => {
     expect(lightTheme.bodyBackground).toBe("rgb(255, 255, 255)")
     expect(lightTheme.screenBackground).toBe("rgb(255, 255, 255)")
     expect(lightTheme.composerBackground).toBe("rgb(255, 255, 255)")
-    expect(lightTheme.rootFontSize).toBe("24px")
-    expect(lightTheme.bodyFontSize).toBe("24px")
-    expect(lightTheme.composerFontSize).toBe("24px")
-    expect(lightTheme.paragraphFontSize).toBe("24px")
+    expect(lightTheme.rootFontSize).toBe("32px")
+    expect(lightTheme.bodyFontSize).toBe("32px")
+    expect(lightTheme.composerFontSize).toBe("32px")
+    expect(lightTheme.paragraphFontSize).toBe("32px")
     expect(lightTheme.unorderedMarker).toBe("rgb(18, 27, 38)")
     expect(lightTheme.orderedMarker).toBe("rgb(18, 27, 38)")
     expect(lightTheme.unorderedMarker).not.toBe(lightTheme.mutedColor)
@@ -344,6 +344,12 @@ describe("mobile web UI", () => {
     expect(lightTheme.userBackground).not.toBe(lightTheme.bodyBackground)
     expect(lightTheme.userBackground).not.toBe(lightTheme.assistantBackground)
     expect(lightTheme.userBorder).not.toBe(lightTheme.bodyBackground)
+
+    const toolbarHeights = await page
+      .locator(".toolbar-button")
+      .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height))
+    expect(toolbarHeights).toHaveLength(3)
+    expect(Math.max(...toolbarHeights) - Math.min(...toolbarHeights)).toBeLessThanOrEqual(0.5)
 
     const input = page.locator(".composer-input")
     await input.focus()
