@@ -5,6 +5,7 @@ import path from "node:path"
 import { brotliDecompressSync } from "node:zlib"
 import { buildAppArchive } from "../script/app-assets"
 import { AppArchive } from "../src/app-archive"
+import { selectDownstreamWebDir } from "../src/app-assets"
 
 describe("app archive", () => {
   test("reads back every asset's bytes by key", () => {
@@ -30,6 +31,24 @@ describe("app archive", () => {
 
   test("reads an empty archive as no assets", () => {
     expect(AppArchive.decode(AppArchive.encode([]))).toEqual({})
+  })
+
+  test("selects OPENCODE_WEB_DIR or the installed downstream mobile web bundle", async () => {
+    const parent = await mkdtemp(path.join(tmpdir(), "opencode-downstream-web-"))
+    const web = path.join(parent, "web")
+    try {
+      await mkdir(web, { recursive: true })
+      expect(selectDownstreamWebDir(undefined, web)).toBeUndefined()
+
+      await writeFile(path.join(web, "index.html"), "<html>mobile</html>")
+      expect(selectDownstreamWebDir(undefined, web)).toBe(path.resolve(web))
+      expect(selectDownstreamWebDir("", web)).toBe(path.resolve(web))
+      expect(selectDownstreamWebDir(path.join(parent, "override"), web)).toBe(
+        path.resolve(parent, "override"),
+      )
+    } finally {
+      await rm(parent, { recursive: true, force: true })
+    }
   })
 
   test("buildAppArchive requires Rune Web bundle unless skipBuild is set, and skips .br/.map sidecars", async () => {
