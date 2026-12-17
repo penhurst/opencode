@@ -1,5 +1,8 @@
 import { createHighlighterCore } from "shiki/core"
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
+// iOS13-COMPAT-BEGIN
+import { defaultJavaScriptRegexConstructor } from "shiki/engine/javascript"
+// iOS13-COMPAT-END
 import bash from "shiki/langs/bash.mjs"
 import css from "shiki/langs/css.mjs"
 import diff from "shiki/langs/diff.mjs"
@@ -24,6 +27,31 @@ import { escapeAttr, escapeHtml } from "./escape"
 
 const THEME_LIGHT = "github-light"
 const THEME_DARK = "github-dark"
+
+// iOS13-COMPAT-BEGIN
+// Safari 13 lacks the RegExp `d` flag and lookbehind assertions. Use the
+// ES2018-compatible Shiki engine there and skip unsupported grammar patterns
+// instead of failing the whole highlighter.
+const supportsModernRegex = (() => {
+  try {
+    new RegExp("", "d")
+    new RegExp("(?<=a)b")
+    return true
+  } catch {
+    return false
+  }
+})()
+
+function createRegexEngine() {
+  if (supportsModernRegex) return createJavaScriptRegexEngine()
+  return createJavaScriptRegexEngine({
+    target: "ES2018",
+    forgiving: true,
+    regexConstructor: (pattern) =>
+      defaultJavaScriptRegexConstructor(pattern, { target: "ES2018", hasIndices: false }),
+  })
+}
+// iOS13-COMPAT-END
 
 // Keep the initial grammar set focused on languages commonly produced by coding agents.
 // Unsupported languages still receive colored tokenization from the fallback highlighter.
@@ -97,7 +125,7 @@ export function initHighlighter(): Promise<void> {
   initializing = createHighlighterCore({
     themes: [githubLight, githubDark],
     langs: INITIAL_LANGS,
-    engine: createJavaScriptRegexEngine(),
+    engine: createRegexEngine(),
   })
     .then((instance) => {
       highlighter = instance
