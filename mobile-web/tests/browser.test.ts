@@ -314,6 +314,8 @@ describe("mobile web UI", () => {
       const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
       const marker = (selector: string) =>
         getComputedStyle(document.querySelector(selector)!, "::marker")
+      const user = document.querySelectorAll(".message-user")[1]!
+      const userRect = user.getBoundingClientRect()
       return {
         bodyBackground: getComputedStyle(document.body).backgroundColor,
         screenBackground: style(".session-screen").backgroundColor,
@@ -328,6 +330,8 @@ describe("mobile web UI", () => {
         userBackground: style(".message-user").backgroundColor,
         userBorder: style(".message-user").borderTopColor,
         assistantBackground: style(".message-assistant").backgroundColor,
+        userPreviousGap: userRect.top - user.previousElementSibling!.getBoundingClientRect().bottom,
+        userNextGap: user.nextElementSibling!.getBoundingClientRect().top - userRect.bottom,
       }
     })
     expect(lightTheme.bodyBackground).toBe("rgb(255, 255, 255)")
@@ -344,6 +348,8 @@ describe("mobile web UI", () => {
     expect(lightTheme.userBackground).not.toBe(lightTheme.bodyBackground)
     expect(lightTheme.userBackground).not.toBe(lightTheme.assistantBackground)
     expect(lightTheme.userBorder).not.toBe(lightTheme.bodyBackground)
+    expect(lightTheme.userPreviousGap).toBeGreaterThanOrEqual(32)
+    expect(lightTheme.userNextGap).toBeGreaterThanOrEqual(32)
 
     const toolbarHeights = await page
       .locator(".toolbar-button")
