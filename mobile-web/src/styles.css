@@ -154,7 +154,7 @@ body,
 }
 
 html {
-  font-size: 150%;
+  font-size: 200%;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -1624,6 +1624,8 @@ pre {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
+  font-size: 0.76rem;
+  line-height: 1.25;
   cursor: pointer;
   max-width: 100%;
 }
