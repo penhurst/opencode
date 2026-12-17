@@ -130,15 +130,8 @@ export function BrandMark(props: { size?: number }) {
   const size = props.size ?? 32
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <defs>
-        <linearGradient id="ocm-brand-gradient" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#5cc8ff" />
-          <stop offset="0.55" stop-color="#8f7bff" />
-          <stop offset="1" stop-color="#ff8f70" />
-        </linearGradient>
-      </defs>
       <rect width="64" height="64" rx="16" fill="currentColor" opacity="0.12" />
-      <path d="M16 43V21h7l9 13 9-13h7v22h-7V31l-9 12-9-12v12z" fill="url(#ocm-brand-gradient)" />
+      <path d="M16 43V21h7l9 13 9-13h7v22h-7V31l-9 12-9-12v12z" fill="currentColor" />
     </svg>
   )
 }
