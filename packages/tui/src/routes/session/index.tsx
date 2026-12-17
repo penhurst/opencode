@@ -1101,20 +1101,23 @@ export function Session(props: {
     dialog.clear()
   }
 
+  // `scroll.height` is the visible transcript height in terminal rows, and `moveTranscript`
+  // passes absolute row deltas to `scroll.scrollBy`. One page is therefore one full
+  // `scroll.height`, not half of it (#69372).
   const globalCommands = [
     {
       id: "session.page.up",
       title: "Page up",
       group: "Session",
       palette: undefined,
-      run: () => moveTranscript(-scroll.height / 2),
+      run: () => moveTranscript(-scroll.height),
     },
     {
       id: "session.page.down",
       title: "Page down",
       group: "Session",
       palette: undefined,
-      run: () => moveTranscript(scroll.height / 2),
+      run: () => moveTranscript(scroll.height),
     },
     {
       id: "session.line.up",
@@ -1135,14 +1138,15 @@ export function Session(props: {
       title: "Half page up",
       group: "Session",
       palette: undefined,
-      run: () => moveTranscript(-scroll.height / 4),
+      // Half-page commands move half of the visible transcript height.
+      run: () => moveTranscript(-scroll.height / 2),
     },
     {
       id: "session.half.page.down",
       title: "Half page down",
       group: "Session",
       palette: undefined,
-      run: () => moveTranscript(scroll.height / 4),
+      run: () => moveTranscript(scroll.height / 2),
     },
   ]
 
