@@ -52,7 +52,7 @@ function languageFromPath(path: string): string {
 
 export function looksLikeDiff(text: string, lang?: string): boolean {
   if (normalizeLanguage(lang) === "diff") return true
-  const normalized = text.replaceAll("\r\n", "\n")
+  const normalized = text.replace(/\r\n/g, "\n")
   return (
     /^diff --git /m.test(normalized) ||
     /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m.test(normalized) ||
@@ -83,7 +83,7 @@ function emphasisRange(del: string, add: string): { del?: { start: number; end: 
 }
 
 function parseLines(text: string): { lines: ParsedLine[]; language: string } {
-  const rawLines = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n")
+  const rawLines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n")
   if (rawLines.length > 1 && rawLines[rawLines.length - 1] === "") rawLines.pop()
 
   const lines: ParsedLine[] = []
