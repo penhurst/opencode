@@ -778,6 +778,7 @@ pre {
   background: var(--user-bg);
   border: 1px solid var(--user-border);
   padding: 10px 12px;
+  margin-block: 0.75rem;
 }
 
 .message-assistant {
