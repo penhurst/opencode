@@ -96,6 +96,7 @@ export function SessionView(props: {
   const [busyPermission, setBusyPermission] = createSignal<string | null>(null)
   const [busyForm, setBusyForm] = createSignal<string | null>(null)
   const [showJump, setShowJump] = createSignal(false)
+  const [scrollHidden, setScrollHidden] = createSignal(false)
 
   const streams: StreamIndex = new Map()
   let textareaEl: HTMLTextAreaElement | undefined
@@ -104,7 +105,10 @@ export function SessionView(props: {
   let reloadTimer: number | undefined
   let resyncTimer: number | undefined
   let loadController: AbortController | undefined
+  let programmaticScrollTimer: number | undefined
   let nearBottom = true
+  let lastScrollY = 0
+  let programmaticScroll = false
   let disposed = false
 
   function handleError(error: unknown): string {
@@ -119,6 +123,8 @@ export function SessionView(props: {
     return error instanceof AuthError
   }
 
+  const composerHidden = () => scrollHidden() && permissions().length === 0 && forms().length === 0
+
   function scrollToBottom(smooth = false) {
     // The document is the only scroll container so iOS Safari can hide browser
     // chrome while scrolling and restore scroll-to-top from the status bar.
@@ -129,15 +135,56 @@ export function SessionView(props: {
     } else {
       window.scrollTo(0, top)
     }
+    setScrollHidden(false)
     nearBottom = true
     setShowJump(false)
+    if (programmaticScrollTimer !== undefined) {
+      window.clearTimeout(programmaticScrollTimer)
+      programmaticScrollTimer = undefined
+    }
+    programmaticScroll = smooth
+    if (smooth) {
+      programmaticScrollTimer = window.setTimeout(() => {
+        programmaticScroll = false
+        programmaticScrollTimer = undefined
+      }, 1000)
+    }
   }
 
   function handleScroll() {
     const documentElement = document.scrollingElement ?? document.documentElement
-    const distance = documentElement.scrollHeight - window.scrollY - window.innerHeight
+    const scrollY = window.scrollY
+    const distance = documentElement.scrollHeight - scrollY - window.innerHeight
     nearBottom = distance < 160
     setShowJump(!nearBottom)
+    if (nearBottom) {
+      programmaticScroll = false
+      if (programmaticScrollTimer !== undefined) {
+        window.clearTimeout(programmaticScrollTimer)
+        programmaticScrollTimer = undefined
+      }
+      setScrollHidden(false)
+      lastScrollY = scrollY
+      return
+    }
+    if (programmaticScroll) {
+      setScrollHidden(false)
+      lastScrollY = scrollY
+      return
+    }
+    const delta = scrollY - lastScrollY
+    if (Math.abs(delta) < 8) return
+    if (delta > 0) {
+      const active = document.activeElement
+      const editing =
+        active instanceof HTMLElement &&
+        active.closest(".composer-inner") !== null &&
+        active.matches("input, textarea, select")
+      if (!editing) setScrollHidden(true)
+    } else {
+      setScrollHidden(false)
+    }
+    lastScrollY = scrollY
   }
 
   function maybeAutoScroll() {
@@ -352,6 +399,7 @@ export function SessionView(props: {
 
   onMount(() => {
     window.scrollTo(0, 0)
+    lastScrollY = window.scrollY
     window.addEventListener("scroll", handleScroll, { passive: true })
     void loadAll(true)
   })
@@ -363,6 +411,7 @@ export function SessionView(props: {
     if (flushTimer !== undefined) window.clearTimeout(flushTimer)
     if (reloadTimer !== undefined) window.clearTimeout(reloadTimer)
     if (resyncTimer !== undefined) window.clearTimeout(resyncTimer)
+    if (programmaticScrollTimer !== undefined) window.clearTimeout(programmaticScrollTimer)
   })
 
   onCleanup(onServerEvent(handleServerEvent))
@@ -648,7 +697,7 @@ export function SessionView(props: {
         <div class="scroll-tail" />
       </main>
 
-      <footer class="composer-dock">
+      <footer class={`composer-dock${composerHidden() ? " composer-hidden" : ""}`}>
         <Show when={showJump()}>
           <button class="jump-button" type="button" onClick={() => scrollToBottom(true)}>
             <ArrowDownIcon size={16} />
