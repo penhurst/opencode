@@ -15,9 +15,21 @@ import {
 
 export type StreamIndex = Map<string, number>
 
+function randomID(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID()
+  }
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16)
+    crypto.getRandomValues(bytes)
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
+}
+
 export function messageIDFromEvent(event: ServerEvent): string {
   if (event.id) return event.id.replace(/^evt_/, "msg_")
-  return `msg_${crypto.randomUUID()}`
+  return `msg_${randomID()}`
 }
 
 function findAssistantIndex(messages: SessionMessage[], messageID: string): number {
