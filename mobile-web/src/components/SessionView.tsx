@@ -123,7 +123,12 @@ export function SessionView(props: {
     // The document is the only scroll container so iOS Safari can hide browser
     // chrome while scrolling and restore scroll-to-top from the status bar.
     const documentElement = document.scrollingElement ?? document.documentElement
-    window.scrollTo({ top: documentElement.scrollHeight, behavior: smooth ? "smooth" : "auto" })
+    const top = documentElement.scrollHeight
+    if (smooth && "scrollBehavior" in document.documentElement.style) {
+      window.scrollTo({ top, behavior: "smooth" })
+    } else {
+      window.scrollTo(0, top)
+    }
     nearBottom = true
     setShowJump(false)
   }
