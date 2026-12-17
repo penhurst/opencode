@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { chromium, type Browser, type Page } from "playwright-core"
 import { startMockServer } from "./mock-server"
@@ -10,7 +10,6 @@ const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome-stable"
 
 beforeAll(async () => {
   if (!existsSync(CHROME)) throw new Error(`Chrome executable not found: ${CHROME}`)
-  server = await startMockServer()
   browser = await chromium.launch({
     executablePath: CHROME,
     headless: true,
@@ -18,9 +17,16 @@ beforeAll(async () => {
   })
 })
 
+beforeEach(async () => {
+  server = await startMockServer()
+})
+
+afterEach(() => {
+  server?.close()
+})
+
 afterAll(async () => {
   await browser?.close()
-  server?.close()
 })
 
 async function login(page: Page) {
@@ -31,7 +37,7 @@ async function login(page: Page) {
 }
 
 async function openSession(page: Page) {
-  await page.locator(".session-row").first().click()
+  await page.locator(".session-row", { hasText: "Mobile Review Session" }).click()
   await page.locator(".message-list").waitFor({ timeout: 10_000 })
   await page.locator(".diff-block").waitFor({ timeout: 10_000 })
 }
@@ -58,6 +64,9 @@ describe("mobile web UI", () => {
     expect(await page.locator(".scroll-page").evaluate((el) => el.getBoundingClientRect().width)).toBe(390)
 
     await openSession(page)
+    const homeButton = page.locator('.toolbar-button[aria-label="Main"]')
+    expect(await homeButton.count()).toBe(1)
+    expect((await homeButton.innerText()).trim()).toBe("")
     await page.locator(".shiki").first().waitFor()
     const activityGroups = page.locator(".activity-group")
     await activityGroups.first().waitFor()
@@ -410,6 +419,146 @@ describe("mobile web UI", () => {
     await page.locator(".send-button").click()
     await page.locator(".message-user", { hasText: "Hello from iPad" }).waitFor()
     await page.locator(".message-assistant", { hasText: "Streamed reply" }).waitFor({ timeout: 10_000 })
+    expect(errors).toEqual([])
+    await context.close()
+  })
+
+  test("selects a reasoning effort and switches directly to models without variants", async () => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: "dark",
+    })
+    const page = await context.newPage()
+    const errors: string[] = []
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text())
+    })
+    page.on("pageerror", (error) => errors.push(error.message))
+
+    await login(page)
+    await openSession(page)
+    const modelButton = page.locator(".toolbar-button", { hasText: "Model" })
+    await page.locator(".toolbar-button", { hasText: "gpt-test · Default" }).waitFor()
+
+    await modelButton.click()
+    const modelPicker = page.locator(".sheet", { hasText: "Choose model" })
+    await modelPicker.waitFor()
+    await modelPicker.locator(".picker-item", { hasText: "GPT Test" }).click()
+
+    const effortPicker = page.locator(".sheet", { hasText: "Choose effort" })
+    await effortPicker.waitFor()
+    expect(await effortPicker.locator(".picker-title").allInnerTexts()).toEqual([
+      "Default",
+      "low",
+      "high",
+      "max",
+    ])
+    await effortPicker.locator(".picker-title", { hasText: /^high$/ }).click()
+    await page.locator(".sheet").waitFor({ state: "detached" })
+    expect(await modelButton.innerText()).toContain("gpt-test · high")
+
+    await modelButton.click()
+    await page.locator(".sheet", { hasText: "Choose model" }).waitFor()
+    await page.locator(".sheet .picker-item", { hasText: "GPT Fast" }).click()
+    await page.locator(".sheet").waitFor({ state: "detached" })
+    expect(await modelButton.innerText()).toContain("gpt-fast")
+    expect(await modelButton.innerText()).not.toContain("·")
+    expect(errors).toEqual([])
+    await context.close()
+  })
+
+  test("uses homepage settings for new session defaults after a reload", async () => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: "dark",
+    })
+    const page = await context.newPage()
+    const errors: string[] = []
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text())
+    })
+    page.on("pageerror", (error) => errors.push(error.message))
+
+    await login(page)
+    await page.locator('button[aria-label="Settings"]').click()
+    let settings = page.locator(".settings-sheet")
+    await settings.waitFor()
+
+    await settings.locator(".settings-row", { hasText: "Model" }).click()
+    const modelPicker = page.locator(".sheet", { hasText: "Choose model" })
+    await modelPicker.waitFor()
+    await modelPicker.locator(".picker-item", { hasText: "GPT Test" }).click()
+
+    const effortPicker = page.locator(".sheet", { hasText: "Choose effort" })
+    await effortPicker.waitFor()
+    await effortPicker.locator(".picker-title", { hasText: /^max$/ }).click()
+    settings = page.locator(".settings-sheet")
+    await settings.waitFor()
+    expect(await settings.locator(".settings-row", { hasText: "Reasoning effort" }).innerText()).toContain("max")
+
+    await settings.locator(".settings-row", { hasText: "Agent" }).click()
+    const agentPicker = page.locator(".sheet", { hasText: "Choose agent" })
+    await agentPicker.waitFor()
+    await agentPicker.locator(".picker-item", { hasText: "Plan" }).click()
+    settings = page.locator(".settings-sheet")
+    await settings.waitFor()
+    expect(await settings.locator(".settings-row", { hasText: "Agent" }).innerText()).toContain("plan")
+
+    await settings.locator(".primary-button", { hasText: "Done" }).click()
+    await settings.waitFor({ state: "detached" })
+    const stored = await page.evaluate(() => window.localStorage.getItem("opencode-mobile-defaults-v1"))
+    expect(stored).toContain("gpt-test")
+    expect(stored).toContain("max")
+    expect(stored).toContain("plan")
+
+    await page.reload({ waitUntil: "domcontentloaded" })
+    await page.locator(".new-session-button").waitFor()
+    await page.locator(".new-session-button").click()
+    await page.locator(".toolbar-button", { hasText: "gpt-test · max" }).waitFor()
+    expect(await page.locator(".toolbar-button", { hasText: "Agent" }).innerText()).toContain("plan")
+    expect(errors).toEqual([])
+    await context.close()
+  })
+
+  test("confirms before deleting a session and removes it from the list", async () => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: "dark",
+    })
+    const page = await context.newPage()
+    const errors: string[] = []
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text())
+    })
+    page.on("pageerror", (error) => errors.push(error.message))
+
+    await login(page)
+    let row = page.locator(".session-row-shell", { hasText: "Disposable Session" })
+    await row.waitFor()
+    await row.locator(".session-delete-button").click()
+    let confirm = page.locator(".confirm-sheet")
+    await confirm.waitFor()
+    expect(await confirm.innerText()).toContain("Delete Disposable Session?")
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click()
+    await confirm.waitFor({ state: "detached" })
+    row = page.locator(".session-row-shell", { hasText: "Disposable Session" })
+    await row.waitFor()
+
+    await row.locator(".session-delete-button").click()
+    confirm = page.locator(".confirm-sheet")
+    await confirm.waitFor()
+    await confirm.getByRole("button", { name: "Delete", exact: true }).click()
+    await page.locator(".session-row", { hasText: "Disposable Session" }).waitFor({ state: "detached" })
+    await confirm.waitFor({ state: "detached" })
     expect(errors).toEqual([])
     await context.close()
   })

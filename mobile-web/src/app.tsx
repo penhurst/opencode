@@ -9,8 +9,10 @@ import {
 } from "./api/client"
 import { streamEvents } from "./api/events"
 import { LoginView, type LoginInput } from "./components/LoginView"
+import { SettingsSheet } from "./components/SettingsSheet"
 import { SessionListView } from "./components/SessionListView"
 import { SessionView } from "./components/SessionView"
+import { loadSessionDefaults, saveSessionDefaults, type SessionDefaults } from "./state/preferences"
 import { navigate, route, sessionPath } from "./state/router"
 import { connectionState, emitServerEvent, setConnectionState } from "./state/server-events"
 import type {
@@ -74,6 +76,11 @@ export default function App() {
   const [sessionsLoading, setSessionsLoading] = createSignal(false)
   const [sessionsError, setSessionsError] = createSignal<string | null>(null)
   const [creatingSession, setCreatingSession] = createSignal(false)
+  const [showSettings, setShowSettings] = createSignal(false)
+  const [sessionDefaults, setSessionDefaults] = createSignal<SessionDefaults>({})
+  const [deleteTarget, setDeleteTarget] = createSignal<SessionInfo | null>(null)
+  const [deleting, setDeleting] = createSignal(false)
+  const [deleteError, setDeleteError] = createSignal<string | null>(null)
 
   const api = createMemo(() => {
     const config = auth()
@@ -91,6 +98,11 @@ export default function App() {
     setActive({})
     setServerInfo(null)
     setLocation(null)
+    setShowSettings(false)
+    setSessionDefaults({})
+    setDeleteTarget(null)
+    setDeleting(false)
+    setDeleteError(null)
     setConnectionState("disconnected")
     setLoginError(message ?? null)
     navigate("/", true)
@@ -157,6 +169,10 @@ export default function App() {
     ) {
       if (event.type === "session.deleted" && sessionID) {
         setSessions((current) => current.filter((session) => session.id !== sessionID))
+        if (deleteTarget()?.id === sessionID && !deleting()) {
+          setDeleteTarget(null)
+          setDeleteError(null)
+        }
         const currentRoute = route()
         if (currentRoute.kind === "session" && currentRoute.id === sessionID) navigate("/", true)
       }
@@ -227,6 +243,7 @@ export default function App() {
       setServerInfo(info)
       setLocation(locationInfo)
       setAuth(candidate)
+      setSessionDefaults(loadSessionDefaults(server))
     } catch (error) {
       if (disposed) return
       if (error instanceof AuthError) setLoginError("Incorrect username or password.")
@@ -248,9 +265,12 @@ export default function App() {
         currentLocation = await client.location()
         if (!disposed) setLocation(currentLocation)
       }
-      const created = await client.createSession(
-        currentLocation ? { location: { directory: currentLocation.directory } } : {},
-      )
+      const defaults = sessionDefaults()
+      const created = await client.createSession({
+        ...(currentLocation ? { location: { directory: currentLocation.directory } } : {}),
+        ...(defaults.model ? { model: defaults.model } : {}),
+        ...(defaults.agent ? { agent: defaults.agent } : {}),
+      })
       if (disposed) return
       setSessions((current) => [created, ...current.filter((session) => session.id !== created.id)])
       navigate(sessionPath(created.id))
@@ -265,6 +285,46 @@ export default function App() {
 
   function openSession(session: SessionInfo) {
     navigate(sessionPath(session.id))
+  }
+
+  function updateSessionDefaults(next: SessionDefaults) {
+    setSessionDefaults(next)
+    const server = auth()?.server
+    if (server) saveSessionDefaults(server, next)
+  }
+
+  function requestDelete(session: SessionInfo) {
+    setDeleteError(null)
+    setDeleteTarget(session)
+  }
+
+  function closeDelete() {
+    if (deleting()) return
+    setDeleteTarget(null)
+    setDeleteError(null)
+  }
+
+  async function confirmDelete() {
+    const client = api()
+    const target = deleteTarget()
+    if (!client || !target || deleting()) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await client.removeSession(target.id)
+      if (disposed) return
+      setSessions((current) => current.filter((session) => session.id !== target.id))
+      removeActive(target.id)
+      const currentRoute = route()
+      if (currentRoute.kind === "session" && currentRoute.id === target.id) navigate("/", true)
+      setDeleteTarget(null)
+    } catch (error) {
+      if (disposed) return
+      if (error instanceof AuthError) logout("Authentication expired. Sign in again.")
+      else setDeleteError(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (!disposed) setDeleting(false)
+    }
   }
 
   onMount(() => {
@@ -283,6 +343,7 @@ export default function App() {
         setServerInfo(info)
         setLocation(locationInfo)
         setAuth(stored)
+        setSessionDefaults(loadSessionDefaults(stored.server))
       } catch (error) {
         if (disposed) return
         if (error instanceof AuthError) {
@@ -332,57 +393,111 @@ export default function App() {
   })
 
   return (
-    <Show
-      when={!booting()}
-      fallback={
-        <div class="boot-screen">
-          <span class="spinner" />
-          <span>Loading…</span>
-        </div>
-      }
-    >
-      <Switch>
-        <Match when={!auth()}>
-          <LoginView
-            defaultServer={defaultServer()}
-            busy={loginBusy()}
-            error={loginError()}
-            onSubmit={login}
-          />
-        </Match>
-        <Match when={route().kind === "session"}>
-          <Show when={route().kind === "session" ? route() : undefined} keyed>
-            {(current) => (
-              <Show when={api()}>
-                {(client) => (
-                  <SessionView
-                    api={client()}
-                    sessionID={current.kind === "session" ? current.id : ""}
-                    connection={connectionState()}
-                    onBack={() => navigate("/")}
-                    onAuthError={() => logout("Authentication expired. Sign in again.")}
-                  />
-                )}
+    <>
+      <Show
+        when={!booting()}
+        fallback={
+          <div class="boot-screen">
+            <span class="spinner" />
+            <span>Loading…</span>
+          </div>
+        }
+      >
+        <Switch>
+          <Match when={!auth()}>
+            <LoginView
+              defaultServer={defaultServer()}
+              busy={loginBusy()}
+              error={loginError()}
+              onSubmit={login}
+            />
+          </Match>
+          <Match when={route().kind === "session"}>
+            <Show when={route().kind === "session" ? route() : undefined} keyed>
+              {(current) => (
+                <Show when={api()}>
+                  {(client) => (
+                    <SessionView
+                      api={client()}
+                      sessionID={current.kind === "session" ? current.id : ""}
+                      connection={connectionState()}
+                      onBack={() => navigate("/")}
+                      onAuthError={() => logout("Authentication expired. Sign in again.")}
+                    />
+                  )}
+                </Show>
+              )}
+            </Show>
+          </Match>
+          <Match when={auth()}>
+            <SessionListView
+              serverInfo={serverInfo()}
+              sessions={sessions()}
+              active={active()}
+              loading={sessionsLoading()}
+              error={sessionsError()}
+              connection={connectionState()}
+              creating={creatingSession()}
+              onCreate={() => void createSession()}
+              onRefresh={() => void loadSessions()}
+              onOpen={openSession}
+              onDelete={requestDelete}
+              onSettings={() => setShowSettings(true)}
+            />
+          </Match>
+        </Switch>
+      </Show>
+
+      <Show when={showSettings()}>
+        <Show when={api()}>
+          {(client) => (
+            <SettingsSheet
+              api={client()}
+              serverUrl={auth()?.server ?? ""}
+              serverInfo={serverInfo()}
+              location={location()}
+              defaults={sessionDefaults()}
+              onChange={updateSessionDefaults}
+              onSignOut={() => logout()}
+              onClose={() => setShowSettings(false)}
+            />
+          )}
+        </Show>
+      </Show>
+
+      <Show when={deleteTarget()}>
+        {(target) => (
+          <div class="sheet-backdrop" onClick={(event) => event.target === event.currentTarget && closeDelete()}>
+            <section class="sheet confirm-sheet" role="dialog" aria-modal="true" aria-label="Delete session">
+              <div class="sheet-handle" />
+              <header class="sheet-header">
+                <h2>Delete session?</h2>
+              </header>
+              <p class="confirm-message">
+                Delete {target().title || "Untitled session"}? This cannot be undone.
+              </p>
+              <Show when={deleteError()}>
+                <div class="form-error" role="alert">
+                  {deleteError()}
+                </div>
               </Show>
-            )}
-          </Show>
-        </Match>
-        <Match when={auth()}>
-          <SessionListView
-            serverInfo={serverInfo()}
-            sessions={sessions()}
-            active={active()}
-            loading={sessionsLoading()}
-            error={sessionsError()}
-            connection={connectionState()}
-            creating={creatingSession()}
-            onCreate={() => void createSession()}
-            onRefresh={() => void loadSessions()}
-            onOpen={openSession}
-            onSignOut={() => logout()}
-          />
-        </Match>
-      </Switch>
-    </Show>
+              <div class="pending-actions confirm-actions">
+                <button class="secondary-button" type="button" disabled={deleting()} onClick={closeDelete}>
+                  Cancel
+                </button>
+                <button
+                  class="danger-button"
+                  type="button"
+                  disabled={deleting()}
+                  onClick={() => void confirmDelete()}
+                >
+                  {deleting() ? "Deleting…" : "Delete"}
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+      </Show>
+    </>
   )
 }
