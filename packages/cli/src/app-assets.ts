@@ -10,6 +10,32 @@ export type AssetMap = Readonly<Record<string, string | Uint8Array>>
 export type BrotliMap = Readonly<Record<string, Uint8Array>>
 
 const DEFAULT_WEB_DIR = path.resolve(import.meta.dirname, "../../desktop/target/web")
+// Installed by the Gentoo downstream ebuild when the CLI is built with `--skip-web-ui`.
+const DOWNSTREAM_WEB_DIR = "/usr/share/opencode-mobile-web"
+
+function hasWebIndex(root: string): boolean {
+  try {
+    return statSync(path.join(root, "index.html")).isFile()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Select the on-disk web root for downstream builds.
+ *
+ * `OPENCODE_WEB_DIR` remains an explicit override for local development. When it is unset, a CLI built without an
+ * embedded web archive uses the mobile web bundle installed by the Gentoo ebuild. Keeping this fallback here means
+ * `opencode serve --hostname 0.0.0.0` works unchanged without requiring an environment variable prefix.
+ */
+export function selectDownstreamWebDir(
+  explicit = process.env.OPENCODE_WEB_DIR?.trim(),
+  downstream = DOWNSTREAM_WEB_DIR,
+): string | undefined {
+  if (explicit) return path.resolve(explicit)
+  const resolved = path.resolve(downstream)
+  return hasWebIndex(resolved) ? resolved : undefined
+}
 
 export const load = Effect.fn("cli.app-assets.load")(function* () {
   const embedded = yield* Effect.tryPromise(() => import("virtual:opencode-app-assets")).pipe(
@@ -22,29 +48,26 @@ export const load = Effect.fn("cli.app-assets.load")(function* () {
       brotli: embedded.value,
       immutable: true,
     }
-  if (process.env.OPENCODE_WEB_DIR?.trim()) {
-    return { files: diskAssets(), brotli: undefined, immutable: false }
-  }
+  const selected = selectDownstreamWebDir()
+  if (selected) return { files: diskAssets(selected), brotli: undefined, immutable: false }
   if (!OPENCODE_LOCAL) {
     // Explicit headless binaries (`--skip-web-ui`) embed an empty archive; keep API routes working cleanly.
     if (Option.isSome(embedded)) return { files: {} as AssetMap, brotli: undefined, immutable: true }
     return yield* Effect.fail(new Error("Web UI assets are missing from the CLI build"))
   }
-  return { files: diskAssets(), brotli: undefined, immutable: false }
+  return { files: diskAssets(DEFAULT_WEB_DIR), brotli: undefined, immutable: false }
 })
 
-// Resolves local Rune Web assets on demand from OPENCODE_WEB_DIR (or packages/desktop/target/web), so a running dev
-// server picks up the first build, newly generated snippets, removed files, and overwritten bytes without restarting.
-function diskAssets(): AssetMap {
+// Resolves disk-backed web assets on demand, so a running server picks up rebuilt files without restarting.
+function diskAssets(root: string): AssetMap {
+  const resolvedRoot = path.resolve(root)
   return new Proxy(
     {},
     {
       get: (_, key) => {
         if (typeof key !== "string" || key.length === 0 || key.endsWith(".br") || key.endsWith(".map")) return
-        const explicit = process.env.OPENCODE_WEB_DIR?.trim()
-        const root = explicit ? path.resolve(explicit) : DEFAULT_WEB_DIR
-        const target = path.resolve(root, key)
-        if (!target.startsWith(root + path.sep)) return
+        const target = path.resolve(resolvedRoot, key)
+        if (!target.startsWith(resolvedRoot + path.sep)) return
         try {
           if (!statSync(target).isFile()) return
           const body = readFileSync(target)
