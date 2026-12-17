@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import { SseParser } from "../src/api/events"
 import { appendQuery, encodeBasicAuth, normalizeServerUrl } from "../src/api/client"
 import { renderAnsi } from "../src/render/ansi"
@@ -215,5 +216,12 @@ describe("syntax rendering", () => {
     expect(html).toContain("rgb(1,2,3)")
     expect(html).toContain("&lt;tag&gt;")
     expect(html).not.toContain("<tag>")
+  })
+
+  test("uses solid surfaces without gradients", () => {
+    for (const relative of ["../src/styles.css", "../src/components/icons.tsx", "../public/favicon.svg"]) {
+      const source = readFileSync(new URL(relative, import.meta.url), "utf8").toLowerCase()
+      expect(source).not.toContain("gradient")
+    }
   })
 })

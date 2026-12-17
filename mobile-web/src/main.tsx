@@ -4,21 +4,10 @@ import { initHighlighter } from "./render/highlight"
 import { installRouter } from "./state/router"
 import "./styles.css"
 
-function syncViewport() {
-  const viewport = window.visualViewport
-  const update = () => {
-    const height = viewport?.height ?? window.innerHeight
-    document.documentElement.style.setProperty("--app-height", `${Math.round(height)}px`)
-  }
-  viewport?.addEventListener("resize", update)
-  viewport?.addEventListener("scroll", update)
-  window.addEventListener("resize", update)
-  window.addEventListener("orientationchange", () => window.setTimeout(update, 80))
-  update()
-}
-
+// Use the document scroller and CSS viewport units for layout. Mirroring
+// visualViewport height into CSS makes pinch zoom trigger layout work, and
+// nested scroll containers disable Safari's status-bar tap-to-top behavior.
 installRouter()
-syncViewport()
 void initHighlighter()
 
 render(() => <App />, document.getElementById("root")!)
