@@ -1,3 +1,6 @@
+// iOS13-COMPAT-BEGIN
+import "./compat/ios13"
+// iOS13-COMPAT-END
 import { render } from "solid-js/web"
 import App from "./app"
 import { initHighlighter } from "./render/highlight"
