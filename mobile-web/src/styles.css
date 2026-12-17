@@ -172,6 +172,14 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* iOS13-COMPAT-BEGIN */
+@supports not (overflow: clip) {
+  body {
+    overflow-x: hidden;
+  }
+}
+/* iOS13-COMPAT-END */
+
 #root {
   min-height: 100vh;
   min-height: 100dvh;
@@ -596,6 +604,7 @@ pre {
   font-size: 1rem;
   font-weight: 720;
   line-height: 1.35;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -701,6 +710,7 @@ pre {
   color: var(--text-strong);
   font-size: 1.14rem;
   line-height: 1.3;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -708,6 +718,7 @@ pre {
   margin-top: 2px;
   color: var(--muted);
   font-size: 0.75rem;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -928,6 +939,7 @@ pre {
 .md-content {
   min-width: 0;
   color: var(--text);
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -992,6 +1004,7 @@ pre {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -1046,6 +1059,7 @@ pre {
   border-radius: 6px;
   padding: 0.1em 0.38em;
   font-size: 0.88em;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -1319,6 +1333,7 @@ pre {
   font-size: 0.84rem;
   line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -1482,6 +1497,7 @@ pre {
 .shell-command code {
   color: var(--text-strong);
   white-space: pre-wrap;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
   font-size: 0.84rem;
 }
@@ -1572,6 +1588,7 @@ pre {
 .fallback-json {
   margin: 0;
   white-space: pre-wrap;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
   font-size: 0.8rem;
   color: var(--text);
@@ -1581,6 +1598,7 @@ pre {
 
 .composer-dock {
   /* Stay reachable at the bottom while the document remains the only scroller. */
+  position: -webkit-sticky;
   position: sticky;
   bottom: 0;
   z-index: 20;
@@ -1816,6 +1834,7 @@ pre {
   border-radius: 6px;
   padding: 1px 5px;
   font-size: 0.78rem;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -1882,7 +1901,10 @@ pre {
 
 .sheet-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 50;
   background: rgba(2, 8, 15, 0.58);
   display: flex;
@@ -1983,12 +2005,14 @@ pre {
   color: var(--text-strong);
   font-weight: 680;
   font-size: 0.92rem;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 
 .picker-subtitle {
   color: var(--muted);
   font-size: 0.75rem;
+  overflow-wrap: break-word;
   overflow-wrap: anywhere;
 }
 

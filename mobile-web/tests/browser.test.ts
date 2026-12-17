@@ -413,4 +413,59 @@ describe("mobile web UI", () => {
     expect(errors).toEqual([])
     await context.close()
   })
+
+  // iOS13-COMPAT-BEGIN
+  test("runs when legacy Safari convenience APIs are missing", async () => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: "dark",
+    })
+    const page = await context.newPage()
+    const errors: string[] = []
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text())
+    })
+    page.on("pageerror", (error) => errors.push(error.message))
+    await page.addInitScript(() => {
+      const remove = (target: object, key: string) => {
+        Object.defineProperty(target, key, { value: undefined, configurable: true, writable: true })
+      }
+      remove(Array.prototype, "at")
+      remove(String.prototype, "at")
+      remove(String.prototype, "replaceAll")
+      remove(Object, "hasOwn")
+      remove(Crypto.prototype, "randomUUID")
+    })
+
+    await login(page)
+    await openSession(page)
+    await page.locator(".shiki").first().waitFor()
+    await page.locator(".diff-block").waitFor()
+    expect(
+      await page.evaluate(() => ({
+        arrayAt: typeof Array.prototype.at,
+        stringAt: typeof String.prototype.at,
+        replaceAll: typeof String.prototype.replaceAll,
+        hasOwn: typeof Object.hasOwn,
+      })),
+    ).toEqual({
+      arrayAt: "function",
+      stringAt: "function",
+      replaceAll: "function",
+      hasOwn: "function",
+    })
+    const mergedGroup = page
+      .locator(".activity-group")
+      .filter({ has: page.locator(".activity-reasoning") })
+      .filter({ has: page.locator(".activity-tool") })
+      .filter({ has: page.locator(".activity-shell") })
+    await mergedGroup.locator(":scope > summary").click()
+    await mergedGroup.locator(".ansi-output").first().waitFor()
+    expect(errors).toEqual([])
+    await context.close()
+  })
+  // iOS13-COMPAT-END
 })
