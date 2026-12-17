@@ -509,9 +509,24 @@ pre {
   gap: 10px;
 }
 
+.hero-icons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
 .hero-brand {
   gap: 11px;
   color: var(--accent);
+  min-width: 0;
+}
+
+.hero-brand > svg {
+  flex: none;
+}
+
+.hero-brand > div {
   min-width: 0;
 }
 
@@ -520,6 +535,7 @@ pre {
   font-size: 1.45rem;
   color: var(--text-strong);
   letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 .hero-brand p {
@@ -572,6 +588,37 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.session-row-shell {
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.session-row-shell > .session-row {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.session-delete-button {
+  flex: none;
+  width: 46px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--red);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.session-delete-button:active {
+  background: var(--diff-del-bg);
+  border-color: var(--border-strong);
 }
 
 .session-row {
@@ -1678,7 +1725,7 @@ pre {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 34px;
+  min-height: max(34px, calc(1.25em + 12px));
   padding: 5px 8px;
   border-radius: 9px;
   border: 1px solid var(--border);
@@ -1688,6 +1735,11 @@ pre {
   line-height: 1.25;
   cursor: pointer;
   max-width: 100%;
+}
+
+.toolbar-home-button {
+  min-width: 44px;
+  justify-content: center;
 }
 
 .toolbar-label {
@@ -1703,7 +1755,7 @@ pre {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 34vw;
+  max-width: 60vw;
 }
 
 .composer-status {
@@ -2051,6 +2103,133 @@ pre {
 .picker-check {
   color: var(--accent);
   flex: none;
+}
+
+.settings-sheet {
+  gap: 10px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 0.9rem;
+  font-weight: 750;
+}
+
+.settings-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.settings-row:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.settings-row-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-row-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.settings-row-value {
+  color: var(--text-strong);
+  font-size: 0.88rem;
+  font-weight: 700;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.settings-row-chevron {
+  color: var(--muted);
+  font-size: 1.1rem;
+  flex: none;
+}
+
+.settings-status {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.settings-connection {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.settings-account {
+  display: flex;
+  align-items: center;
+}
+
+.settings-signout-button {
+  min-height: 44px;
+}
+
+.confirm-sheet {
+  gap: 10px;
+}
+
+.confirm-message {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.confirm-actions {
+  margin-top: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
