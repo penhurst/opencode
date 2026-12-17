@@ -59,18 +59,34 @@ describe("mobile web UI", () => {
 
     await openSession(page)
     await page.locator(".shiki").first().waitFor()
-    await page.locator(".reasoning-block").waitFor()
-    await page.locator(".tool-card").first().waitFor()
-    const reasoning = page.locator(".reasoning-block").first()
-    const tool = page.locator(".tool-card:not(.tool-shell)").first()
-    const shell = page.locator(".tool-shell").first()
-    expect(await reasoning.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(false)
-    expect(await tool.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(false)
-    expect(await shell.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(false)
+    const activityGroups = page.locator(".activity-group")
+    await activityGroups.first().waitFor()
+    expect(await activityGroups.count()).toBe(3)
+    expect(await page.locator("details.reasoning-block, details.tool-card").count()).toBe(0)
+    expect(
+      await activityGroups.evaluateAll((elements) =>
+        elements.map((element) => (element as HTMLDetailsElement).open),
+      ),
+    ).toEqual([false, false, false])
+    const mergedGroup = activityGroups
+      .filter({ has: page.locator(".activity-reasoning") })
+      .filter({ has: page.locator(".activity-tool") })
+      .filter({ has: page.locator(".activity-shell") })
+    expect(await mergedGroup.count()).toBe(1)
+    expect(await mergedGroup.locator(".activity-item").count()).toBe(3)
+    const toolShellGroup = activityGroups
+      .filter({ has: page.locator(".activity-tool") })
+      .filter({ has: page.locator(".activity-shell") })
+      .filter({ hasNot: page.locator(".activity-reasoning") })
+    expect(await toolShellGroup.count()).toBe(1)
+    expect(await toolShellGroup.locator(".activity-item").count()).toBe(2)
     await page.screenshot({ path: "/tmp/opencode-mobile-phone-collapsed.png", fullPage: false })
-    await reasoning.locator(":scope > summary").click()
-    await tool.locator(":scope > summary").click()
-    await shell.locator(":scope > summary").click()
+    await activityGroups.nth(0).locator(":scope > summary").click()
+    await activityGroups.nth(1).locator(":scope > summary").click()
+    await mergedGroup.locator(":scope > summary").click()
+    await mergedGroup.locator(".activity-reasoning").waitFor()
+    await mergedGroup.locator(".activity-tool").waitFor()
+    await mergedGroup.locator(".activity-shell").waitFor()
     await page.locator(".ansi-output").first().waitFor()
 
     const colors = await page.evaluate(() => {
@@ -102,6 +118,12 @@ describe("mobile web UI", () => {
         diffTokens: document.querySelectorAll(".diff-code .token").length,
         ansiColors: distinct(".ansi-output span"),
         xss: (window as unknown as { __xss?: number }).__xss,
+        bodyBackground: getComputedStyle(document.body).backgroundColor,
+        assistantBackground: css(".message-assistant")?.backgroundColor,
+        userBackground: css(".message-user")?.backgroundColor,
+        userBackgroundImage: css(".message-user")?.backgroundImage,
+        userBorderColor: css(".message-user")?.borderTopColor,
+        roleUser: css(".role-user")?.color,
         assistantBorderWidth: css(".message-assistant")?.borderTopWidth,
         userBorderWidth: css(".message-user")?.borderTopWidth,
         sendButtonBackgroundImage: css(".send-button")?.backgroundImage,
@@ -135,6 +157,11 @@ describe("mobile web UI", () => {
     expect(new Set([colors.bodyText, colors.heading, colors.strong, colors.inlineCode]).size).toBe(4)
     expect(Number.parseFloat(colors.assistantBorderWidth ?? "")).toBe(0)
     expect(Number.parseFloat(colors.userBorderWidth ?? "")).toBeGreaterThan(0)
+    expect(colors.userBackground).not.toBe(colors.bodyBackground)
+    expect(colors.userBackground).not.toBe(colors.assistantBackground)
+    expect(colors.userBackgroundImage).toBe("none")
+    expect(colors.userBorderColor).not.toBe("rgba(0, 0, 0, 0)")
+    expect(colors.roleUser).not.toBe(colors.bodyText)
     expect(colors.sendButtonBackgroundImage).toBe("none")
     expect(colors.svgGradients).toBe(0)
     expect(colors.shikiColors.length).toBeGreaterThanOrEqual(3)
@@ -266,7 +293,7 @@ describe("mobile web UI", () => {
     await context.close()
   })
 
-  test("sends messages, updates model picker, and resolves permissions", async () => {
+  test("uses white light surfaces, focuses inputs without an extra ring, and sends messages", async () => {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 2,
@@ -283,6 +310,62 @@ describe("mobile web UI", () => {
 
     await login(page)
     await openSession(page)
+    const lightTheme = await page.evaluate(() => {
+      const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
+      const marker = (selector: string) =>
+        getComputedStyle(document.querySelector(selector)!, "::marker")
+      return {
+        bodyBackground: getComputedStyle(document.body).backgroundColor,
+        screenBackground: style(".session-screen").backgroundColor,
+        composerBackground: style(".composer-dock").backgroundColor,
+        rootFontSize: style("html").fontSize,
+        bodyFontSize: style("body").fontSize,
+        paragraphFontSize: style(".md-content p").fontSize,
+        composerFontSize: style(".composer-input").fontSize,
+        unorderedMarker: marker(".message-user .md-content ul > li").color,
+        orderedMarker: marker(".message-user .md-content ol > li").color,
+        mutedColor: style(".session-subtitle").color,
+        userBackground: style(".message-user").backgroundColor,
+        userBorder: style(".message-user").borderTopColor,
+        assistantBackground: style(".message-assistant").backgroundColor,
+      }
+    })
+    expect(lightTheme.bodyBackground).toBe("rgb(255, 255, 255)")
+    expect(lightTheme.screenBackground).toBe("rgb(255, 255, 255)")
+    expect(lightTheme.composerBackground).toBe("rgb(255, 255, 255)")
+    expect(lightTheme.rootFontSize).toBe("24px")
+    expect(lightTheme.bodyFontSize).toBe("24px")
+    expect(lightTheme.composerFontSize).toBe("24px")
+    expect(lightTheme.paragraphFontSize).toBe("24px")
+    expect(lightTheme.unorderedMarker).toBe("rgb(18, 27, 38)")
+    expect(lightTheme.orderedMarker).toBe("rgb(18, 27, 38)")
+    expect(lightTheme.unorderedMarker).not.toBe(lightTheme.mutedColor)
+    expect(lightTheme.orderedMarker).not.toBe(lightTheme.mutedColor)
+    expect(lightTheme.userBackground).not.toBe(lightTheme.bodyBackground)
+    expect(lightTheme.userBackground).not.toBe(lightTheme.assistantBackground)
+    expect(lightTheme.userBorder).not.toBe(lightTheme.bodyBackground)
+
+    const input = page.locator(".composer-input")
+    await input.focus()
+    const focusStyle = await page.evaluate(() => {
+      const textarea = document.querySelector(".composer-input")!
+      const box = document.querySelector(".composer-box")!
+      const textareaStyle = getComputedStyle(textarea)
+      const boxStyle = getComputedStyle(box)
+      return {
+        textareaOutlineStyle: textareaStyle.outlineStyle,
+        textareaOutlineWidth: textareaStyle.outlineWidth,
+        boxShadow: boxStyle.boxShadow,
+        boxBorderWidth: boxStyle.borderTopWidth,
+        boxBorderColor: boxStyle.borderTopColor,
+      }
+    })
+    expect(focusStyle.textareaOutlineStyle).toBe("none")
+    expect(focusStyle.textareaOutlineWidth).toBe("0px")
+    expect(focusStyle.boxShadow).toBe("none")
+    expect(Number.parseFloat(focusStyle.boxBorderWidth)).toBe(1)
+    expect(focusStyle.boxBorderColor).toBe("rgb(10, 102, 194)")
+
     await page.locator(".permission-card").waitFor()
     await page.locator(".form-card").waitFor()
 
@@ -295,7 +378,6 @@ describe("mobile web UI", () => {
     await page.locator(".sheet").waitFor({ state: "detached" })
     expect(await page.locator(".toolbar-button", { hasText: "Model" }).innerText()).toContain("gpt-fast")
 
-    const input = page.locator(".composer-input")
     await input.fill("Hello from iPad")
     await page.locator(".send-button").click()
     await page.locator(".message-user", { hasText: "Hello from iPad" }).waitFor()
