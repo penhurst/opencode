@@ -1,10 +1,10 @@
-import { For, Match, Show, Switch, type JSX } from "solid-js"
+import { For, Index, Match, Show, Switch, createMemo, type JSX } from "solid-js"
 import { highlightCode } from "../render/highlight"
 import { renderMarkdown, renderToolText } from "../render/markdown"
 import type {
   AgentSwitchedMessage,
   AssistantMessage,
-  AssistantPart,
+  AssistantReasoningPart,
   AssistantToolPart,
   CompactionMessage,
   IdleMessage,
@@ -17,6 +17,21 @@ import type {
   UserMessage,
 } from "../types"
 import { AlertIcon } from "./icons"
+
+type NonAssistantMessage = Exclude<SessionMessage, AssistantMessage | ShellMessage>
+
+type ActivityItem =
+  | { kind: "reasoning"; part: AssistantReasoningPart }
+  | { kind: "tool"; part: AssistantToolPart }
+  | { kind: "shell"; message: ShellMessage }
+
+type TranscriptBlock =
+  | { kind: "message"; message: NonAssistantMessage }
+  | { kind: "assistant-text"; message: AssistantMessage; text: string; showHeader: boolean }
+  | { kind: "assistant-notice"; message: AssistantMessage; showHeader: boolean }
+  | { kind: "assistant-thinking"; message: AssistantMessage; showHeader: boolean }
+  | { kind: "assistant-empty"; message: AssistantMessage }
+  | { kind: "activity"; items: ActivityItem[] }
 
 function formatTime(timestamp: number | undefined): string {
   if (!timestamp) return ""
@@ -41,20 +56,35 @@ function UserMessageView(props: { message: UserMessage }) {
   )
 }
 
-function ReasoningPartView(props: { part: Extract<AssistantPart, { type: "reasoning" }> }) {
-  const streaming = () => props.part.time?.completed === undefined
+function AssistantMeta(props: { message: AssistantMessage }) {
   return (
-    <details class="reasoning-block">
-      <summary>
-        <span class="reasoning-label">{streaming() ? "Reasoning…" : "Reasoning"}</span>
-        <span class="reasoning-size">{props.part.text.length} chars</span>
-      </summary>
-      <div class="reasoning-body md-content" innerHTML={renderMarkdown(props.part.text)} />
-    </details>
+    <div class="message-meta">
+      <span class="role role-assistant">Assistant</span>
+      <Show when={props.message.agent}>
+        <span class="agent-chip">{props.message.agent}</span>
+      </Show>
+      <Show when={modelLabel(props.message.model)}>
+        <span class="model-chip">{modelLabel(props.message.model)}</span>
+      </Show>
+      <time>{formatTime(props.message.time.created)}</time>
+    </div>
   )
 }
 
-function ToolPartView(props: { part: AssistantToolPart }) {
+function ReasoningItemView(props: { part: AssistantReasoningPart }) {
+  const streaming = () => props.part.time?.completed === undefined
+  return (
+    <section class="activity-item activity-reasoning">
+      <div class="activity-item-head">
+        <span class="reasoning-label">{streaming() ? "Reasoning…" : "Reasoning"}</span>
+        <span class="reasoning-size">{props.part.text.length} chars</span>
+      </div>
+      <div class="reasoning-body md-content" innerHTML={renderMarkdown(props.part.text)} />
+    </section>
+  )
+}
+
+function ToolItemView(props: { part: AssistantToolPart }) {
   const status = () => props.part.state.status
   const statusLabel = () =>
     status() === "streaming"
@@ -66,12 +96,12 @@ function ToolPartView(props: { part: AssistantToolPart }) {
           : "Failed"
 
   return (
-    <details class={`tool-card tool-${status()}`}>
-      <summary class="tool-head">
+    <section class={`activity-item activity-tool tool-${status()}`}>
+      <div class="tool-head">
         <span class={`tool-status-dot tool-dot-${status()}`} />
         <span class="tool-name">{props.part.name}</span>
         <span class={`tool-status-label tool-label-${status()}`}>{statusLabel()}</span>
-      </summary>
+      </div>
       <div class="tool-body">
         <Show when={status() === "streaming" || status() === "running"}>
           <div class="tool-section-label">{status() === "streaming" ? "Input stream" : "Input"}</div>
@@ -167,7 +197,7 @@ function ToolPartView(props: { part: AssistantToolPart }) {
           </details>
         </Show>
       </div>
-    </details>
+    </section>
   )
 }
 
@@ -177,19 +207,105 @@ function renderStreamingInput(part: AssistantToolPart): string {
   return highlightCode(part.state.input, "json")
 }
 
-function AssistantMessageView(props: { message: AssistantMessage }) {
+function ShellItemView(props: { message: ShellMessage }) {
+  const output = () => props.message.output?.output ?? ""
+  const tone = () =>
+    props.message.status === "running" ? "running" : props.message.status === "exited" ? "completed" : "error"
+  return (
+    <section class="activity-item activity-shell">
+      <div class="tool-head">
+        <span class={`tool-status-dot tool-dot-${tone()}`} />
+        <span class="tool-name">shell</span>
+        <span class={`tool-status-label tool-label-${tone()}`}>{props.message.status}</span>
+      </div>
+      <div class="tool-body">
+        <div class="shell-command">
+          <span class="shell-prompt">$</span>
+          <code>{props.message.command}</code>
+        </div>
+        <Show when={output()} fallback={<div class="empty-output">No output yet.</div>}>
+          <div class="tool-output" innerHTML={renderToolText(output())} />
+        </Show>
+      </div>
+    </section>
+  )
+}
+
+function activitySummary(items: ActivityItem[]): string {
+  let reasoning = 0
+  let tools = 0
+  let shells = 0
+  for (const item of items) {
+    if (item.kind === "reasoning") reasoning += 1
+    else if (item.kind === "tool") tools += 1
+    else shells += 1
+  }
+  return [
+    reasoning > 0 ? `${reasoning} reasoning` : "",
+    tools > 0 ? `${tools} ${tools === 1 ? "tool" : "tools"}` : "",
+    shells > 0 ? `${shells} ${shells === 1 ? "shell" : "shells"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+function asReasoningItem(item: ActivityItem) {
+  return item.kind === "reasoning" ? item : undefined
+}
+
+function asToolItem(item: ActivityItem) {
+  return item.kind === "tool" ? item : undefined
+}
+
+function asShellItem(item: ActivityItem) {
+  return item.kind === "shell" ? item : undefined
+}
+
+function ActivityGroupView(props: { items: ActivityItem[] }) {
+  return (
+    <details class="activity-group">
+      <summary>
+        <span class="activity-title">Activity</span>
+        <span class="activity-summary">{activitySummary(props.items)}</span>
+      </summary>
+      <div class="activity-body">
+        <Index each={props.items}>
+          {(item) => (
+            <Switch>
+              <Match when={asReasoningItem(item())}>
+                {(reasoning) => <ReasoningItemView part={reasoning().part} />}
+              </Match>
+              <Match when={asToolItem(item())}>
+                {(tool) => <ToolItemView part={tool().part} />}
+              </Match>
+              <Match when={asShellItem(item())}>
+                {(shell) => <ShellItemView message={shell().message} />}
+              </Match>
+            </Switch>
+          )}
+        </Index>
+      </div>
+    </details>
+  )
+}
+
+function AssistantTextBlock(props: { message: AssistantMessage; text: string; showHeader: boolean }) {
   return (
     <article class="message message-assistant">
-      <div class="message-meta">
-        <span class="role role-assistant">Assistant</span>
-        <Show when={props.message.agent}>
-          <span class="agent-chip">{props.message.agent}</span>
-        </Show>
-        <Show when={modelLabel(props.message.model)}>
-          <span class="model-chip">{modelLabel(props.message.model)}</span>
-        </Show>
-        <time>{formatTime(props.message.time.created)}</time>
-      </div>
+      <Show when={props.showHeader}>
+        <AssistantMeta message={props.message} />
+      </Show>
+      <div class="md-content" innerHTML={renderMarkdown(props.text)} />
+    </article>
+  )
+}
+
+function AssistantNoticeBlock(props: { message: AssistantMessage; showHeader: boolean }) {
+  return (
+    <article class="message message-assistant">
+      <Show when={props.showHeader}>
+        <AssistantMeta message={props.message} />
+      </Show>
       <Show when={props.message.retry}>
         <div class="inline-notice notice-warning">
           <AlertIcon size={18} />
@@ -206,50 +322,29 @@ function AssistantMessageView(props: { message: AssistantMessage }) {
           </span>
         </div>
       </Show>
-      <For each={props.message.content}>
-        {(part) => (
-          <Switch>
-            <Match when={part.type === "text"}>
-              <div class="md-content" innerHTML={renderMarkdown(part.type === "text" ? part.text : "")} />
-            </Match>
-            <Match when={part.type === "reasoning"}>
-              <ReasoningPartView part={part as Extract<AssistantPart, { type: "reasoning" }>} />
-            </Match>
-            <Match when={part.type === "tool"}>
-              <ToolPartView part={part as AssistantToolPart} />
-            </Match>
-          </Switch>
-        )}
-      </For>
-      <Show when={props.message.content.length === 0 && props.message.time.completed === undefined}>
-        <div class="thinking-row">
-          <span class="spinner" />
-          <span>Thinking…</span>
-        </div>
-      </Show>
     </article>
   )
 }
 
-function ShellView(props: { message: ShellMessage }) {
-  const output = () => props.message.output?.output ?? ""
+function AssistantThinkingBlock(props: { message: AssistantMessage; showHeader: boolean }) {
   return (
-    <details class="tool-card tool-shell">
-      <summary class="tool-head">
-        <span class={`tool-status-dot ${props.message.status === "running" ? "tool-dot-running" : "tool-dot-completed"}`} />
-        <span class="tool-name">shell</span>
-        <span class="tool-status-label">{props.message.status}</span>
-      </summary>
-      <div class="tool-body">
-        <div class="shell-command">
-          <span class="shell-prompt">$</span>
-          <code>{props.message.command}</code>
-        </div>
-        <Show when={output()} fallback={<div class="empty-output">No output yet.</div>}>
-          <div class="tool-output" innerHTML={renderToolText(output())} />
-        </Show>
+    <article class="message message-assistant">
+      <Show when={props.showHeader}>
+        <AssistantMeta message={props.message} />
+      </Show>
+      <div class="thinking-row">
+        <span class="spinner" />
+        <span>Thinking…</span>
       </div>
-    </details>
+    </article>
+  )
+}
+
+function AssistantEmptyBlock(props: { message: AssistantMessage }) {
+  return (
+    <article class="message message-assistant">
+      <AssistantMeta message={props.message} />
+    </article>
   )
 }
 
@@ -279,7 +374,8 @@ function SystemNotice(props: { message: SystemMessage | SkillMessage }) {
 }
 
 function CompactionView(props: { message: CompactionMessage }) {
-  const tone = () => (props.message.status === "failed" ? "danger" : props.message.status === "running" ? "warning" : "info")
+  const tone = () =>
+    props.message.status === "failed" ? "danger" : props.message.status === "running" ? "warning" : "info"
   return (
     <NoticeCard tone={tone()} label={`Compaction · ${props.message.status}`}>
       <Show when={props.message.error}>
@@ -295,7 +391,10 @@ function CompactionView(props: { message: CompactionMessage }) {
 function IdleView(props: { message: IdleMessage }) {
   return (
     <Show when={props.message.outcome !== "succeeded"}>
-      <NoticeCard tone={props.message.outcome === "failed" ? "danger" : "warning"} label={`Turn ${props.message.outcome}`}>
+      <NoticeCard
+        tone={props.message.outcome === "failed" ? "danger" : "warning"}
+        label={`Turn ${props.message.outcome}`}
+      >
         <Show when={props.message.error}>
           <p>{props.message.error!.message}</p>
         </Show>
@@ -328,40 +427,194 @@ function FallbackMessage(props: { message: SessionMessage }) {
   )
 }
 
-export function MessageView(props: { message: SessionMessage }) {
+function asUserMessage(message: NonAssistantMessage) {
+  return message.type === "user" ? message : undefined
+}
+
+function asSystemMessage(message: NonAssistantMessage) {
+  return message.type === "system" || message.type === "synthetic" || message.type === "skill"
+    ? message
+    : undefined
+}
+
+function asCompactionMessage(message: NonAssistantMessage) {
+  return message.type === "compaction" ? message : undefined
+}
+
+function asIdleMessage(message: NonAssistantMessage) {
+  return message.type === "idle" ? message : undefined
+}
+
+function asSwitchMessage(message: NonAssistantMessage) {
+  return message.type === "model-switched" ||
+    message.type === "agent-switched" ||
+    message.type === "location-switched"
+    ? message
+    : undefined
+}
+
+function StaticMessageView(props: { message: NonAssistantMessage }) {
   return (
     <Switch fallback={<FallbackMessage message={props.message} />}>
-      <Match when={props.message.type === "user"}>
-        <UserMessageView message={props.message as UserMessage} />
+      <Match when={asUserMessage(props.message)}>
+        {(message) => <UserMessageView message={message()} />}
       </Match>
-      <Match when={props.message.type === "assistant"}>
-        <AssistantMessageView message={props.message as AssistantMessage} />
+      <Match when={asSystemMessage(props.message)}>
+        {(message) => <SystemNotice message={message()} />}
       </Match>
-      <Match when={props.message.type === "shell"}>
-        <ShellView message={props.message as ShellMessage} />
+      <Match when={asCompactionMessage(props.message)}>
+        {(message) => <CompactionView message={message()} />}
       </Match>
-      <Match when={props.message.type === "system" || props.message.type === "synthetic" || props.message.type === "skill"}>
-        <SystemNotice message={props.message as SystemMessage | SkillMessage} />
+      <Match when={asIdleMessage(props.message)}>
+        {(message) => <IdleView message={message()} />}
       </Match>
-      <Match when={props.message.type === "compaction"}>
-        <CompactionView message={props.message as CompactionMessage} />
-      </Match>
-      <Match when={props.message.type === "idle"}>
-        <IdleView message={props.message as IdleMessage} />
-      </Match>
-      <Match
-        when={
-          props.message.type === "model-switched" ||
-          props.message.type === "agent-switched" ||
-          props.message.type === "location-switched"
-        }
-      >
-        <SwitchNotice
-          message={
-            props.message as ModelSwitchedMessage | AgentSwitchedMessage | LocationSwitchedMessage
-          }
-        />
+      <Match when={asSwitchMessage(props.message)}>
+        {(message) => <SwitchNotice message={message()} />}
       </Match>
     </Switch>
+  )
+}
+
+// Flatten the transcript into visible content and merged activity groups.
+// Adjacent reasoning, tool, and shell items share one disclosure even when they
+// cross assistant/shell message boundaries, while visible text and notices split
+// the groups so the reading order stays exact.
+function buildTranscriptBlocks(messages: SessionMessage[]): TranscriptBlock[] {
+  const blocks: TranscriptBlock[] = []
+  let pendingActivity: ActivityItem[] = []
+
+  const flushActivity = () => {
+    if (pendingActivity.length === 0) return
+    blocks.push({ kind: "activity", items: pendingActivity })
+    pendingActivity = []
+  }
+
+  for (const message of messages) {
+    if (message.type === "shell") {
+      pendingActivity.push({ kind: "shell", message })
+      continue
+    }
+    if (message.type !== "assistant") {
+      flushActivity()
+      blocks.push({ kind: "message", message })
+      continue
+    }
+
+    let showHeader = true
+    let sawActivity = false
+    let sawVisible = false
+
+    if (message.retry || message.error) {
+      flushActivity()
+      blocks.push({ kind: "assistant-notice", message, showHeader })
+      showHeader = false
+      sawVisible = true
+    }
+
+    for (const part of message.content) {
+      if (part.type === "reasoning") {
+        pendingActivity.push({ kind: "reasoning", part })
+        sawActivity = true
+        continue
+      }
+      if (part.type === "tool") {
+        pendingActivity.push({ kind: "tool", part })
+        sawActivity = true
+        continue
+      }
+      if (!part.text) continue
+      flushActivity()
+      blocks.push({ kind: "assistant-text", message, text: part.text, showHeader })
+      showHeader = false
+      sawVisible = true
+    }
+
+    if (message.content.length === 0 && message.time.completed === undefined) {
+      flushActivity()
+      blocks.push({ kind: "assistant-thinking", message, showHeader })
+      showHeader = false
+      sawVisible = true
+    }
+
+    if (!sawVisible && !sawActivity) {
+      flushActivity()
+      blocks.push({ kind: "assistant-empty", message })
+    }
+  }
+
+  flushActivity()
+  return blocks
+}
+
+function asMessageBlock(block: TranscriptBlock) {
+  return block.kind === "message" ? block : undefined
+}
+
+function asAssistantTextBlock(block: TranscriptBlock) {
+  return block.kind === "assistant-text" ? block : undefined
+}
+
+function asAssistantNoticeBlock(block: TranscriptBlock) {
+  return block.kind === "assistant-notice" ? block : undefined
+}
+
+function asAssistantThinkingBlock(block: TranscriptBlock) {
+  return block.kind === "assistant-thinking" ? block : undefined
+}
+
+function asAssistantEmptyBlock(block: TranscriptBlock) {
+  return block.kind === "assistant-empty" ? block : undefined
+}
+
+function asActivityBlock(block: TranscriptBlock) {
+  return block.kind === "activity" ? block : undefined
+}
+
+export function TranscriptView(props: { messages: SessionMessage[] }) {
+  const blocks = createMemo(() => buildTranscriptBlocks(props.messages))
+
+  return (
+    <section class="message-list" aria-label="Conversation">
+      <Index each={blocks()}>
+        {(block) => (
+          <Switch>
+            <Match when={asMessageBlock(block())}>
+              {(messageBlock) => <StaticMessageView message={messageBlock().message} />}
+            </Match>
+            <Match when={asAssistantTextBlock(block())}>
+              {(textBlock) => (
+                <AssistantTextBlock
+                  message={textBlock().message}
+                  text={textBlock().text}
+                  showHeader={textBlock().showHeader}
+                />
+              )}
+            </Match>
+            <Match when={asAssistantNoticeBlock(block())}>
+              {(noticeBlock) => (
+                <AssistantNoticeBlock
+                  message={noticeBlock().message}
+                  showHeader={noticeBlock().showHeader}
+                />
+              )}
+            </Match>
+            <Match when={asAssistantThinkingBlock(block())}>
+              {(thinkingBlock) => (
+                <AssistantThinkingBlock
+                  message={thinkingBlock().message}
+                  showHeader={thinkingBlock().showHeader}
+                />
+              )}
+            </Match>
+            <Match when={asAssistantEmptyBlock(block())}>
+              {(emptyBlock) => <AssistantEmptyBlock message={emptyBlock().message} />}
+            </Match>
+            <Match when={asActivityBlock(block())}>
+              {(activityBlock) => <ActivityGroupView items={activityBlock().items} />}
+            </Match>
+          </Switch>
+        )}
+      </Index>
+    </section>
   )
 }
