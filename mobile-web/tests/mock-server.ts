@@ -4,6 +4,7 @@ import type {
   AgentInfo,
   FormInfo,
   ModelInfo,
+  ModelRef,
   PermissionRequest,
   ServerEvent,
   SessionInfo,
@@ -201,10 +202,28 @@ export async function startMockServer() {
     projectID: "prj_test",
     title: "Mobile Review Session",
     agent: "build",
-    model: { providerID: "opencode-go", id: "gpt-test" },
+    model: { providerID: "opencode-go", id: "gpt-test", variant: "default" },
     location: { directory: DIRECTORY },
     time: { created: Date.now() - 120_000, updated: Date.now() },
     cost: 0,
+  }
+  const disposableSession: SessionInfo = {
+    id: "ses_disposable",
+    projectID: "prj_test",
+    title: "Disposable Session",
+    agent: "build",
+    model: { providerID: "opencode-go", id: "gpt-fast" },
+    location: { directory: DIRECTORY },
+    time: { created: Date.now() - 600_000, updated: Date.now() - 600_000 },
+    cost: 0,
+  }
+  const sessions = new Map<string, SessionInfo>([
+    [SESSION_ID, session],
+    [disposableSession.id, disposableSession],
+  ])
+  const updateSession = (next: SessionInfo) => {
+    session = next
+    sessions.set(next.id, next)
   }
   const messages = richMessages()
   let permissions: PermissionRequest[] = [
@@ -242,7 +261,13 @@ export async function startMockServer() {
     { id: "explore", name: "Explore", description: "Subagent", mode: "subagent" },
   ]
   const models: ModelInfo[] = [
-    { id: "gpt-test", providerID: "opencode-go", name: "GPT Test", enabled: true },
+    {
+      id: "gpt-test",
+      providerID: "opencode-go",
+      name: "GPT Test",
+      enabled: true,
+      variants: [{ id: "default" }, { id: "low" }, { id: "high" }, { id: "max" }],
+    },
     { id: "gpt-fast", providerID: "opencode-go", name: "GPT Fast", enabled: true },
   ]
   let messageCounter = 1
@@ -298,29 +323,51 @@ export async function startMockServer() {
         }
         if (pathname === "/api/session/active") return json({})
         if (pathname === "/api/session" && request.method === "GET") {
-          return json({ data: [session], cursor: {} })
+          return json({ data: [...sessions.values()], cursor: {} })
         }
         if (pathname === "/api/session" && request.method === "POST") {
-          const body = (await request.json().catch(() => ({}))) as { title?: string }
-          session = {
-            ...session,
-            id: `ses_new_${++messageCounter}`,
-            title: body.title || "New session",
-            time: { created: Date.now(), updated: Date.now() },
+          const body = (await request.json().catch(() => ({}))) as {
+            title?: string
+            agent?: string
+            model?: ModelRef
           }
-          return json({ data: session })
+          const created: SessionInfo = {
+            id: `ses_new_${++messageCounter}`,
+            projectID: session.projectID,
+            title: body.title || "New session",
+            agent: body.agent ?? "build",
+            model: body.model ?? { providerID: "opencode-go", id: "gpt-fast" },
+            location: { directory: DIRECTORY },
+            time: { created: Date.now(), updated: Date.now() },
+            cost: 0,
+          }
+          sessions.set(created.id, created)
+          return json({ data: created })
         }
-        if (pathname === `/api/session/${SESSION_ID}` && request.method === "GET") {
-          return json({ data: session })
+        const singleSession = /^\/api\/session\/([^/]+)$/.exec(pathname)
+        if (singleSession && request.method === "GET") {
+          const found = sessions.get(singleSession[1])
+          return found ? json({ data: found }) : json({ message: "Session not found" }, 404)
         }
-        if (pathname === `/api/session/${SESSION_ID}/message` && request.method === "GET") {
-          return json({ data: [...messages].reverse(), cursor: {} })
+        if (singleSession && request.method === "DELETE") {
+          if (!sessions.has(singleSession[1])) return json({ message: "Session not found" }, 404)
+          sessions.delete(singleSession[1])
+          return new Response(null, { status: 204 })
         }
-        if (pathname === `/api/session/${SESSION_ID}/permission` && request.method === "GET") {
-          return json({ data: permissions })
+        const sessionMessages = /^\/api\/session\/([^/]+)\/message$/.exec(pathname)
+        if (sessionMessages && request.method === "GET") {
+          return json({
+            data: sessionMessages[1] === SESSION_ID ? [...messages].reverse() : [],
+            cursor: {},
+          })
         }
-        if (pathname === `/api/session/${SESSION_ID}/form` && request.method === "GET") {
-          return json({ data: forms })
+        const sessionPermissions = /^\/api\/session\/([^/]+)\/permission$/.exec(pathname)
+        if (sessionPermissions && request.method === "GET") {
+          return json({ data: sessionPermissions[1] === SESSION_ID ? permissions : [] })
+        }
+        const sessionForms = /^\/api\/session\/([^/]+)\/form$/.exec(pathname)
+        if (sessionForms && request.method === "GET") {
+          return json({ data: sessionForms[1] === SESSION_ID ? forms : [] })
         }
         if (pathname === `/api/agent` && request.method === "GET") {
           return json({ location: { directory: DIRECTORY }, data: agents })
@@ -329,8 +376,8 @@ export async function startMockServer() {
           return json({ location: { directory: DIRECTORY }, data: models })
         }
         if (pathname === `/api/session/${SESSION_ID}/model` && request.method === "POST") {
-          const body = (await request.json()) as { model: { providerID: string; id: string } }
-          session = { ...session, model: body.model }
+          const body = (await request.json()) as { model: ModelRef }
+          updateSession({ ...session, model: body.model })
           emit({
             id: `evt_model_${Date.now()}`,
             type: "session.model.selected",
@@ -341,7 +388,7 @@ export async function startMockServer() {
         }
         if (pathname === `/api/session/${SESSION_ID}/agent` && request.method === "POST") {
           const body = (await request.json()) as { agent: string }
-          session = { ...session, agent: body.agent }
+          updateSession({ ...session, agent: body.agent })
           return new Response(null, { status: 204 })
         }
         if (pathname === `/api/session/${SESSION_ID}/prompt` && request.method === "POST") {

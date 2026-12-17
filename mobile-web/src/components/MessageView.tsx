@@ -1,4 +1,5 @@
 import { For, Index, Match, Show, Switch, createMemo, type JSX } from "solid-js"
+import { explicitVariant } from "../model-options"
 import { highlightCode } from "../render/highlight"
 import { renderMarkdown, renderToolText } from "../render/markdown"
 import type {
@@ -38,10 +39,12 @@ function formatTime(timestamp: number | undefined): string {
   return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 }
 
-function modelLabel(model: { providerID: string; id: string } | undefined): string {
+function modelLabel(model: { providerID: string; id: string; variant?: string } | undefined): string {
   if (!model) return ""
   if (!model.providerID && !model.id) return ""
-  return `${model.providerID}/${model.id}`
+  const base = `${model.providerID}/${model.id}`
+  const variant = explicitVariant(model.variant)
+  return variant ? `${base} · ${variant}` : base
 }
 
 function UserMessageView(props: { message: UserMessage }) {
