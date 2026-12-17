@@ -1010,8 +1010,17 @@ pre {
 
 .md-content ul,
 .md-content ol {
-  padding-left: 1.45em;
   margin: 0.55em 0;
+  list-style-position: outside;
+}
+
+.md-content ul {
+  padding-inline-start: 1.45em;
+}
+
+.md-content ol {
+  /* Reserve room for double-digit markers so Safari does not paint them outside the bubble. */
+  padding-inline-start: 2.75em;
 }
 
 .md-content li {
