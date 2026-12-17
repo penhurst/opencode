@@ -153,7 +153,7 @@ function isDefaultState(state: AnsiState): boolean {
 
 export function renderAnsi(input: string): string {
   const text = input
-    .replaceAll("\r\n", "\n")
+    .replace(/\r\n/g, "\n")
     .split("\n")
     .map((line) => (line.includes("\r") ? line.slice(line.lastIndexOf("\r") + 1) : line))
     .join("\n")

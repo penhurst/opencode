@@ -18,10 +18,10 @@ export class SseParser {
   push(chunk: string, final = false, onMessage?: (message: SseMessage) => void): void {
     if (chunk) this.buffer += chunk
     if (!final && this.buffer.endsWith("\r")) {
-      const body = this.buffer.slice(0, -1).replaceAll("\r\n", "\n").replaceAll("\r", "\n")
+      const body = this.buffer.slice(0, -1).replace(/\r\n/g, "\n").replace(/\r/g, "\n")
       this.buffer = `${body}\r`
     } else {
-      this.buffer = this.buffer.replaceAll("\r\n", "\n").replaceAll("\r", "\n")
+      this.buffer = this.buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n")
     }
     let boundary = this.buffer.indexOf("\n\n")
     while (boundary >= 0) {
