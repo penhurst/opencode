@@ -414,6 +414,100 @@ describe("mobile web UI", () => {
     await context.close()
   })
 
+  test("hides the composer while scrolling down and keeps the Latest button reachable", async () => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: "dark",
+    })
+    const page = await context.newPage()
+    const errors: string[] = []
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text())
+    })
+    page.on("pageerror", (error) => errors.push(error.message))
+
+    await login(page)
+    await page.route("**/api/session/ses_test/permission", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: [] }) }),
+    )
+    await page.route("**/api/session/ses_test/form", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: [] }) }),
+    )
+    await openSession(page)
+
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.locator(".jump-button").waitFor()
+    await page.locator(".composer-input").focus()
+    await page.evaluate(() => window.scrollTo(0, 900))
+    await page.waitForTimeout(220)
+    expect(
+      await page.locator(".composer-dock").evaluate((element) => element.classList.contains("composer-hidden")),
+    ).toBe(false)
+
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.evaluate(() => window.scrollTo(0, 1200))
+    await page.waitForFunction(() =>
+      document.querySelector(".composer-dock")?.classList.contains("composer-hidden"),
+    )
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector(".composer-inner")!).visibility === "hidden",
+    )
+    const hiddenState = await page.evaluate(() => {
+      const dock = document.querySelector(".composer-dock")!
+      const jump = document.querySelector(".jump-button")!
+      const dockStyle = getComputedStyle(dock)
+      const jumpStyle = getComputedStyle(jump)
+      const rect = jump.getBoundingClientRect()
+      return {
+        background: dockStyle.backgroundColor,
+        border: dockStyle.borderTopColor,
+        jumpPosition: jumpStyle.position,
+        jumpVisible: rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight,
+      }
+    })
+    expect(hiddenState.background).toBe("rgba(0, 0, 0, 0)")
+    expect(hiddenState.border).toBe("rgba(0, 0, 0, 0)")
+    expect(hiddenState.jumpPosition).toBe("fixed")
+    expect(hiddenState.jumpVisible).toBe(true)
+
+    await page.evaluate(() => window.scrollTo(0, 700))
+    await page.waitForFunction(
+      () => !document.querySelector(".composer-dock")?.classList.contains("composer-hidden"),
+    )
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector(".composer-inner")!).visibility === "visible",
+    )
+    expect(await page.locator(".jump-button").evaluate((element) => getComputedStyle(element).position)).toBe(
+      "absolute",
+    )
+
+    await page.locator(".jump-button").click()
+    await page.waitForFunction(
+      () => {
+        const documentElement = document.scrollingElement ?? document.documentElement
+        return documentElement.scrollHeight - window.scrollY - window.innerHeight < 5
+      },
+      null,
+      { timeout: 5000 },
+    )
+    const bottomState = await page.evaluate(() => {
+      const documentElement = document.scrollingElement ?? document.documentElement
+      return {
+        remaining: documentElement.scrollHeight - window.scrollY - window.innerHeight,
+        hidden: document.querySelector(".composer-dock")!.classList.contains("composer-hidden"),
+        jumpPresent: Boolean(document.querySelector(".jump-button")),
+      }
+    })
+    expect(bottomState.remaining).toBeLessThan(5)
+    expect(bottomState.hidden).toBe(false)
+    expect(bottomState.jumpPresent).toBe(false)
+    expect(errors).toEqual([])
+    await context.close()
+  })
+
   // iOS13-COMPAT-BEGIN
   test("runs when legacy Safari convenience APIs are missing", async () => {
     const context = await browser.newContext({
