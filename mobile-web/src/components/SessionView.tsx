@@ -1,6 +1,7 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import { AuthError, type OpenCodeApi } from "../api/client"
 import type { ConnectionState } from "../api/events"
+import { VARIANT_DEFAULT, explicitVariant, modelVariants } from "../model-options"
 import { messageIDFromEvent, applyMessageEvent, appendUserMessage, type StreamIndex } from "../state/messageReducer"
 import { onServerEvent } from "../state/server-events"
 import {
@@ -20,7 +21,7 @@ import {
 import { PendingPanel } from "./PendingPanel"
 import { PickerSheet, type PickerItem } from "./PickerSheet"
 import { TranscriptView } from "./MessageView"
-import { ArrowDownIcon, ChevronLeftIcon, ListIcon, SendIcon, StopIcon } from "./icons"
+import { ArrowDownIcon, ChevronLeftIcon, HomeIcon, SendIcon, StopIcon } from "./icons"
 
 const MESSAGE_PAGE_SIZE = 60
 
@@ -62,9 +63,12 @@ function errorMessage(error: unknown): string {
   return String(error)
 }
 
-function modelLabel(model: SessionInfo["model"]): string {
+function modelLabel(model: SessionInfo["model"], hasVariants = false): string {
   if (!model) return "Default"
-  return model.id || model.providerID || "Default"
+  const base = model.id || model.providerID || "Default"
+  const variant = explicitVariant(model.variant)
+  if (variant) return `${base} · ${variant}`
+  return hasVariants ? `${base} · Default` : base
 }
 
 export function SessionView(props: {
@@ -89,7 +93,8 @@ export function SessionView(props: {
   const [catalogLoading, setCatalogLoading] = createSignal(false)
   const [catalogError, setCatalogError] = createSignal<string | null>(null)
   const [catalogLoaded, setCatalogLoaded] = createSignal(false)
-  const [picker, setPicker] = createSignal<"model" | "agent" | null>(null)
+  const [picker, setPicker] = createSignal<"model" | "variant" | "agent" | null>(null)
+  const [pendingModel, setPendingModel] = createSignal<ModelInfo | null>(null)
   const [draft, setDraft] = createSignal("")
   const [sending, setSending] = createSignal(false)
   const [actionError, setActionError] = createSignal<string | null>(null)
@@ -110,6 +115,12 @@ export function SessionView(props: {
   let lastScrollY = 0
   let programmaticScroll = false
   let disposed = false
+
+  const currentModelInfo = () => {
+    const model = session()?.model
+    if (!model) return undefined
+    return models().find((item) => item.providerID === model.providerID && item.id === model.id)
+  }
 
   function handleError(error: unknown): string {
     if (error instanceof AuthError) {
@@ -228,6 +239,7 @@ export function SessionView(props: {
       ])
       if (disposed || controller.signal.aborted) return
       setSession(info)
+      if (!catalogLoaded() && !catalogLoading()) void loadCatalogs()
       setMessages([...page.data].reverse())
       setOlderCursor(page.cursor.next ?? null)
       setRunning(Boolean(active[props.sessionID]))
@@ -286,7 +298,7 @@ export function SessionView(props: {
     resyncTimer = window.setTimeout(() => {
       resyncTimer = undefined
       void reloadRecent()
-      if (!catalogLoaded()) void loadCatalogs()
+      if (!catalogLoaded() && !catalogLoading()) void loadCatalogs()
     }, 200)
   }
 
@@ -468,25 +480,59 @@ export function SessionView(props: {
   }
 
   function openPicker(kind: "model" | "agent") {
+    setCatalogError(null)
+    setPendingModel(null)
     setPicker(kind)
     if (!catalogLoaded() && !catalogLoading()) void loadCatalogs()
   }
 
-  function pickerItems(kind: "model" | "agent"): PickerItem[] {
-    if (kind === "model") {
-      return models()
-        .filter((model) => model.enabled !== false)
-        .map((model) => {
-          const selected =
-            session()?.model?.providerID === model.providerID && session()?.model?.id === model.id
-          return {
-            id: `${model.providerID}/${model.id}`,
-            title: model.name || model.id,
-            subtitle: `${model.providerID}/${model.id}`,
-            selected,
-          }
-        })
-    }
+  function closePicker() {
+    setPicker(null)
+    setPendingModel(null)
+    setCatalogError(null)
+  }
+
+  function modelPickerItems(): PickerItem[] {
+    return models()
+      .filter((model) => model.enabled !== false)
+      .map((model) => {
+        const selected =
+          session()?.model?.providerID === model.providerID && session()?.model?.id === model.id
+        const variants = modelVariants(model).map((variant) => variant.id)
+        const base = `${model.providerID}/${model.id}`
+        return {
+          id: base,
+          title: model.name || model.id,
+          subtitle: variants.length > 0 ? `${base} · ${variants.join(" / ")}` : base,
+          selected,
+        }
+      })
+  }
+
+  function variantPickerItems(model: ModelInfo | null | undefined): PickerItem[] {
+    if (!model) return []
+    const current = session()?.model
+    const sameModel = current?.providerID === model.providerID && current?.id === model.id
+    const activeVariant = sameModel ? current?.variant : undefined
+    const variants = modelVariants(model)
+    const activeAvailable = variants.some((variant) => variant.id === activeVariant)
+    return [
+      {
+        id: VARIANT_DEFAULT,
+        title: "Default",
+        subtitle: "Use the model default",
+        selected: !activeVariant || activeVariant === "default" || !activeAvailable,
+      },
+      ...variants.map((variant) => ({
+        id: variant.id,
+        title: variant.name || variant.id,
+        subtitle: variant.name && variant.name !== variant.id ? variant.id : undefined,
+        selected: activeVariant === variant.id,
+      })),
+    ]
+  }
+
+  function agentPickerItems(): PickerItem[] {
     return agents()
       .filter((agent) => !agent.hidden && agent.mode !== "subagent")
       .map((agent) => ({
@@ -497,21 +543,57 @@ export function SessionView(props: {
       }))
   }
 
+  async function applyModelSelection(model: ModelInfo, variant?: string) {
+    try {
+      await props.api.switchModel(props.sessionID, {
+        providerID: model.providerID,
+        id: model.id,
+        ...(variant ? { variant } : {}),
+      })
+      setSession((current) =>
+        current
+          ? {
+              ...current,
+              model: {
+                providerID: model.providerID,
+                id: model.id,
+                ...(variant ? { variant } : {}),
+              },
+            }
+          : current,
+      )
+      setPendingModel(null)
+      setPicker(null)
+    } catch (error) {
+      if (isAuthFailure(error)) props.onAuthError(error)
+      else setCatalogError(errorMessage(error))
+    }
+  }
+
   async function selectPickerItem(id: string) {
     const kind = picker()
     if (!kind) return
-    try {
-      if (kind === "model") {
-        const model = models().find((item) => `${item.providerID}/${item.id}` === id)
-        if (!model) return
-        await props.api.switchModel(props.sessionID, { providerID: model.providerID, id: model.id })
-        setSession((current) =>
-          current ? { ...current, model: { providerID: model.providerID, id: model.id } } : current,
-        )
-      } else {
-        await props.api.switchAgent(props.sessionID, id)
-        setSession((current) => (current ? { ...current, agent: id } : current))
+    if (kind === "model") {
+      const model = models().find((item) => `${item.providerID}/${item.id}` === id)
+      if (!model) return
+      if (modelVariants(model).length > 0) {
+        setCatalogError(null)
+        setPendingModel(model)
+        setPicker("variant")
+        return
       }
+      await applyModelSelection(model)
+      return
+    }
+    if (kind === "variant") {
+      const model = pendingModel()
+      if (!model) return
+      await applyModelSelection(model, id === VARIANT_DEFAULT ? undefined : id)
+      return
+    }
+    try {
+      await props.api.switchAgent(props.sessionID, id)
+      setSession((current) => (current ? { ...current, agent: id } : current))
       setPicker(null)
     } catch (error) {
       if (isAuthFailure(error)) props.onAuthError(error)
@@ -723,13 +805,19 @@ export function SessionView(props: {
             </div>
           </Show>
           <div class="composer-toolbar">
-            <button class="toolbar-button" type="button" onClick={props.onBack}>
-              <ListIcon size={18} />
-              <span>Sessions</span>
+            <button
+              class="toolbar-button toolbar-home-button"
+              type="button"
+              aria-label="Main"
+              onClick={props.onBack}
+            >
+              <HomeIcon size={18} />
             </button>
             <button class="toolbar-button" type="button" onClick={() => openPicker("model")}>
               <span class="toolbar-label">Model</span>
-              <span class="toolbar-value">{modelLabel(session()?.model)}</span>
+              <span class="toolbar-value">
+                {modelLabel(session()?.model, modelVariants(currentModelInfo()).length > 0)}
+              </span>
             </button>
             <button class="toolbar-button" type="button" onClick={() => openPicker("agent")}>
               <span class="toolbar-label">Agent</span>
@@ -785,15 +873,21 @@ export function SessionView(props: {
         </div>
       </footer>
 
-      <Show when={picker()}>
+      <Show when={picker()} keyed>
         {(kind) => (
           <PickerSheet
-            title={kind() === "model" ? "Choose model" : "Choose agent"}
-            loading={catalogLoading()}
+            title={kind === "model" ? "Choose model" : kind === "variant" ? "Choose effort" : "Choose agent"}
+            loading={kind === "variant" ? false : catalogLoading()}
             error={catalogError()}
-            items={pickerItems(kind())}
+            items={
+              kind === "model"
+                ? modelPickerItems()
+                : kind === "variant"
+                  ? variantPickerItems(pendingModel())
+                  : agentPickerItems()
+            }
             onSelect={(id) => void selectPickerItem(id)}
-            onClose={() => setPicker(null)}
+            onClose={closePicker}
           />
         )}
       </Show>
