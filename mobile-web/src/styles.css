@@ -1607,6 +1607,7 @@ pre {
   padding: 7px 10px calc(9px + env(safe-area-inset-bottom));
   background: var(--bg);
   border-top: 1px solid var(--border);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 
 .composer-inner {
@@ -1614,6 +1615,22 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.18s ease, visibility 0s linear 0s;
+}
+
+.composer-dock.composer-hidden {
+  background: transparent;
+  border-top-color: transparent;
+  pointer-events: none;
+}
+
+.composer-dock.composer-hidden .composer-inner {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
 }
 
 .jump-button {
@@ -1632,6 +1649,21 @@ pre {
   font-weight: 700;
   box-shadow: var(--shadow);
   cursor: pointer;
+}
+
+.composer-dock.composer-hidden .jump-button {
+  position: fixed;
+  right: 14px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  pointer-events: auto;
+  z-index: 30;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-dock,
+  .composer-inner {
+    transition: none;
+  }
 }
 
 .composer-toolbar {
