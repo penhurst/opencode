@@ -1,4 +1,4 @@
-import { createSignal, Index, onCleanup, onMount, Show } from "solid-js"
+import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import { AuthError, type OpenCodeApi } from "../api/client"
 import type { ConnectionState } from "../api/events"
 import { messageIDFromEvent, applyMessageEvent, appendUserMessage, type StreamIndex } from "../state/messageReducer"
@@ -19,7 +19,7 @@ import {
 } from "../types"
 import { PendingPanel } from "./PendingPanel"
 import { PickerSheet, type PickerItem } from "./PickerSheet"
-import { MessageView } from "./MessageView"
+import { TranscriptView } from "./MessageView"
 import { ArrowDownIcon, ChevronLeftIcon, ListIcon, SendIcon, StopIcon } from "./icons"
 
 const MESSAGE_PAGE_SIZE = 60
@@ -637,9 +637,7 @@ export function SessionView(props: {
               </div>
             }
           >
-            <section class="message-list" aria-label="Conversation">
-              <Index each={messages()}>{(message) => <MessageView message={message()} />}</Index>
-            </section>
+            <TranscriptView messages={messages()} />
           </Show>
         </Show>
         <div class="scroll-tail" />
