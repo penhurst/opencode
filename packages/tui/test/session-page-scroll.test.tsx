@@ -6,8 +6,10 @@ import { tmpdir } from "./fixture/fixture"
 import { directory, json } from "./fixture/tui-client"
 import { waitForHighlightedFrame } from "./fixture/frame"
 
-// Page commands move the transcript by one viewport, half-page commands by half of one (#69372).
-test("page and half-page commands scroll by a page and half a page", async () => {
+// Regression test for #69372 and opentui#1975: PageUp/PageDown move by the visible
+// transcript height minus two overlapping rows (like Vim), and repeated presses at either
+// edge must not bank overscroll that swallows a later reverse press.
+test("page commands overlap two rows and clamp at transcript edges", async () => {
   await using state = await tmpdir()
   const session = {
     id: "ses_page_scroll",
@@ -71,11 +73,38 @@ test("page and half-page commands scroll by a page and half a page", async () =>
     await app.waitForVisualIdle({ quietFrames: 3 })
     return before - transcript.scrollTop
   }
-  const page = transcript.height
-  // The first page up from the bottom also clears the bottom navigation slack; measure from the second.
+  const viewport = transcript.height
+  const page = Math.max(1, Math.floor(viewport) - 2)
+  const half = Math.floor(viewport / 2)
+  const maximum = () => Math.max(0, transcript.scrollHeight - transcript.viewport.height)
+  // The first page-up from the bottom also clears the bottom navigation slack; measure
+  // the page and half-page deltas after that initial adjustment.
   await move("k")
   expect(await move("k")).toBe(page)
   expect(await move("j")).toBe(-page)
-  expect(await move("u")).toBe(Math.floor(page / 2))
-  expect(await move("d")).toBe(-Math.floor(page / 2))
+  expect(await move("u")).toBe(half)
+  expect(await move("d")).toBe(-half)
+
+  // Extra PageUp presses at the top must not accumulate as negative overscroll. Press them
+  // without rendering between keys, mirroring an idle TUI where a no-op scroll schedules no frame.
+  for (let i = 0; i < 20 && transcript.scrollTop > 0; i++) await move("k")
+  expect(transcript.scrollTop).toBe(0)
+  for (let i = 0; i < 3; i++) app.mockInput.pressKey("k", { ctrl: true, shift: true })
+  expect(transcript.scrollTop).toBe(0)
+  app.mockInput.pressKey("j", { ctrl: true, shift: true })
+  await app.renderOnce()
+  await app.waitForVisualIdle({ quietFrames: 3 })
+  expect(transcript.scrollTop).toBe(page)
+
+  // The bottom edge must behave the same way: extra PageDown presses are idempotent and
+  // the next PageUp moves immediately.
+  for (let i = 0; i < 20 && transcript.scrollTop < maximum(); i++) await move("j")
+  expect(transcript.scrollTop).toBe(maximum())
+  const bottom = transcript.scrollTop
+  for (let i = 0; i < 3; i++) app.mockInput.pressKey("j", { ctrl: true, shift: true })
+  expect(transcript.scrollTop).toBe(bottom)
+  app.mockInput.pressKey("k", { ctrl: true, shift: true })
+  await app.renderOnce()
+  await app.waitForVisualIdle({ quietFrames: 3 })
+  expect(transcript.scrollTop).toBe(bottom - page)
 })
