@@ -218,10 +218,13 @@ describe("syntax rendering", () => {
     expect(html).not.toContain("<tag>")
   })
 
-  test("uses solid surfaces without gradients", () => {
-    for (const relative of ["../src/styles.css", "../src/components/icons.tsx", "../public/favicon.svg"]) {
+  test("uses solid surfaces without gradients and a cache-busted favicon URL", () => {
+    for (const relative of ["../src/styles.css", "../src/components/icons.tsx", "../public/favicon-mobile.svg"]) {
       const source = readFileSync(new URL(relative, import.meta.url), "utf8").toLowerCase()
       expect(source).not.toContain("gradient")
     }
+    const html = readFileSync(new URL("../index.html", import.meta.url), "utf8")
+    expect(html).toContain('href="/favicon-mobile.svg"')
+    expect(html).not.toContain('href="/favicon.svg"')
   })
 })
