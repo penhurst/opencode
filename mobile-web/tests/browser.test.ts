@@ -325,13 +325,12 @@ describe("mobile web UI", () => {
         getComputedStyle(document.querySelector(selector)!, "::marker")
       const user = document.querySelectorAll(".message-user")[1]!
       const userRect = user.getBoundingClientRect()
+      const unorderedList = document.querySelector(".message-user .md-content ul")!
       const orderedList = document.querySelector(".message-user .md-content ol")!
       const orderedItem = orderedList.querySelector("li")!
+      const unorderedListStyle = getComputedStyle(unorderedList)
       const orderedListStyle = getComputedStyle(orderedList)
       const orderedItemStyle = getComputedStyle(orderedItem)
-      const canvas = document.createElement("canvas")
-      const context = canvas.getContext("2d")!
-      context.font = `${orderedItemStyle.fontWeight} ${orderedItemStyle.fontSize} ${orderedItemStyle.fontFamily}`
       return {
         bodyBackground: getComputedStyle(document.body).backgroundColor,
         screenBackground: style(".session-screen").backgroundColor,
@@ -348,10 +347,9 @@ describe("mobile web UI", () => {
         assistantBackground: style(".message-assistant").backgroundColor,
         userPreviousGap: userRect.top - user.previousElementSibling!.getBoundingClientRect().bottom,
         userNextGap: user.nextElementSibling!.getBoundingClientRect().top - userRect.bottom,
-        orderedListItems: orderedList.querySelectorAll("li").length,
-        orderedListPadding: Number.parseFloat(orderedListStyle.paddingInlineStart),
+        unorderedListPadding: Number.parseFloat(unorderedListStyle.paddingLeft),
+        orderedListPadding: Number.parseFloat(orderedListStyle.paddingLeft),
         orderedListFontSize: Number.parseFloat(orderedItemStyle.fontSize),
-        doubleDigitMarkerWidth: context.measureText("10.").width,
       }
     })
     expect(lightTheme.bodyBackground).toBe("rgb(255, 255, 255)")
@@ -370,11 +368,8 @@ describe("mobile web UI", () => {
     expect(lightTheme.userBorder).not.toBe(lightTheme.bodyBackground)
     expect(lightTheme.userPreviousGap).toBeGreaterThanOrEqual(32)
     expect(lightTheme.userNextGap).toBeGreaterThanOrEqual(32)
-    expect(lightTheme.orderedListItems).toBe(10)
-    expect(lightTheme.orderedListPadding).toBeGreaterThanOrEqual(lightTheme.orderedListFontSize * 2.5)
-    expect(lightTheme.orderedListPadding).toBeGreaterThanOrEqual(
-      lightTheme.doubleDigitMarkerWidth + lightTheme.orderedListFontSize * 0.5,
-    )
+    expect(lightTheme.orderedListPadding).toBe(lightTheme.unorderedListPadding)
+    expect(lightTheme.orderedListPadding).toBeLessThan(lightTheme.orderedListFontSize * 2)
 
     const toolbarHeights = await page
       .locator(".toolbar-button")
