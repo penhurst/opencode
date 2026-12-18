@@ -111,6 +111,8 @@ describe("mobile web UI", () => {
         })
         return [...set]
       }
+      const markerColor = (selector: string) =>
+        getComputedStyle(document.querySelector(selector)!, "::marker").color
       return {
         bodyText: css(".message-user .md-content p")?.color,
         heading: css(".message-user .md-content h1")?.color,
@@ -119,6 +121,8 @@ describe("mobile web UI", () => {
         emStyle: css(".message-user .md-content em")?.fontStyle,
         link: css(".message-user .md-content a")?.color,
         inlineCode: css(".message-user .md-content code")?.color,
+        unorderedMarker: markerColor(".message-user .md-content ul > li"),
+        orderedMarker: markerColor(".message-user .md-content ol > li"),
         shikiColors: distinct(".shiki span"),
         diffAddBg: css(".diff-add")?.backgroundColor,
         diffDelBg: css(".diff-del")?.backgroundColor,
@@ -164,6 +168,8 @@ describe("mobile web UI", () => {
     expect(colors.emStyle).toBe("italic")
     expect(colors.inlineCode).not.toBe(colors.bodyText)
     expect(new Set([colors.bodyText, colors.heading, colors.strong, colors.inlineCode]).size).toBe(4)
+    expect(colors.unorderedMarker).toBe("rgb(90, 169, 248)")
+    expect(colors.orderedMarker).toBe("rgb(90, 169, 248)")
     expect(Number.parseFloat(colors.assistantBorderWidth ?? "")).toBe(0)
     expect(Number.parseFloat(colors.userBorderWidth ?? "")).toBeGreaterThan(0)
     expect(colors.userBackground).not.toBe(colors.bodyBackground)
@@ -359,8 +365,8 @@ describe("mobile web UI", () => {
     expect(lightTheme.bodyFontSize).toBe("32px")
     expect(lightTheme.composerFontSize).toBe("32px")
     expect(lightTheme.paragraphFontSize).toBe("32px")
-    expect(lightTheme.unorderedMarker).toBe("rgb(18, 27, 38)")
-    expect(lightTheme.orderedMarker).toBe("rgb(18, 27, 38)")
+    expect(lightTheme.unorderedMarker).toBe("rgb(10, 102, 194)")
+    expect(lightTheme.orderedMarker).toBe("rgb(10, 102, 194)")
     expect(lightTheme.unorderedMarker).not.toBe(lightTheme.mutedColor)
     expect(lightTheme.orderedMarker).not.toBe(lightTheme.mutedColor)
     expect(lightTheme.userBackground).not.toBe(lightTheme.bodyBackground)
