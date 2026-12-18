@@ -1080,7 +1080,7 @@ pre {
 
 .md-content ul > li::marker,
 .md-content ol > li::marker {
-  color: var(--text-strong);
+  color: var(--accent);
   font-weight: 700;
 }
 
