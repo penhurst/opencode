@@ -4,6 +4,7 @@ import { createResource, createMemo, createSignal, Match, Switch } from "solid-j
 import { DIALOG_LIST_INSET, useDialog } from "../ui/dialog"
 import { useTheme } from "../context/theme"
 import { errorMessage } from "../util/error"
+import { stringWidth } from "../util/string-width"
 import { useData } from "../context/data"
 import type { LocationRef } from "@opencode/client"
 
@@ -41,9 +42,10 @@ export function DialogSkill(props: DialogSkillProps) {
   const options = createMemo<DialogSelectOption<string>[]>(() => {
     if (showError()) return []
     const list = skills() ?? []
-    const maxWidth = Math.max(0, ...list.map((s) => s.name.length))
+    const maxWidth = Math.max(0, ...list.map((s) => stringWidth(s.name)))
     return list.map((skill) => ({
-      title: skill.name.padEnd(maxWidth),
+      // Pad by terminal display width so wide characters align with ASCII skill names.
+      title: skill.name + " ".repeat(Math.max(0, maxWidth - stringWidth(skill.name))),
       description: skill.description?.replace(/\s+/g, " ").trim() || undefined,
       value: skill.id,
       onSelect: () => {
