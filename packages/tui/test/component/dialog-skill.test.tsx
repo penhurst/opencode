@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { DialogSkill } from "../../src/component/dialog-skill"
+import { stringWidth } from "../../src/util/string-width"
 import { renderLocal } from "../fixture/local"
 import { directory, json } from "../fixture/tui-client"
 import { until } from "../fixture/turn"
@@ -17,6 +18,20 @@ const shortSkill = {
   name: "brief",
   description: "Quick summary.",
   path: "/tmp/brief/SKILL.md",
+  content: "",
+}
+const englishSkill = {
+  id: "life-decision-guide",
+  name: "life-decision-guide",
+  description: "English skill description.",
+  path: "/tmp/life-decision-guide/SKILL.md",
+  content: "",
+}
+const chineseSkill = {
+  id: "call-ls",
+  name: "调用ls",
+  description: "中文技能说明。",
+  path: "/tmp/call-ls/SKILL.md",
   content: "",
 }
 
@@ -58,4 +73,19 @@ test("clamps detail inside a small terminal and omits it when no list rows fit",
   const tiny = setup.captureCharFrame()
   expect(tiny).toContain("Skills")
   expect(tiny).not.toContain("Review pull requests")
+})
+
+test("aligns descriptions by terminal display width for wide skill names", async () => {
+  await using setup = await openSkills([englishSkill, chineseSkill])
+  const frame = setup.captureCharFrame()
+  const rows = frame.split("\n")
+  const column = (skill: typeof englishSkill, description: string) => {
+    const row = rows.find((line) => line.includes(skill.name))
+    expect(row).toBeDefined()
+    const start = row!.indexOf(description)
+    expect(start).toBeGreaterThanOrEqual(0)
+    return stringWidth(row!.slice(0, start))
+  }
+
+  expect(column(chineseSkill, chineseSkill.description)).toBe(column(englishSkill, englishSkill.description))
 })
